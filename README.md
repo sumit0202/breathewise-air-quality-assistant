@@ -8,6 +8,9 @@ likely to change.
 
 **Vertical:** Urban Air Quality Assistant (PromptWars Virtual, Challenge 6).
 
+**Live demo:** https://breathewise-air-quality-assistant.onrender.com (free hosting, so the first
+load after idle can take up to a minute).
+
 ## The problem
 
 During a smog episode, people get either a single AQI number with no guidance or generic advice
