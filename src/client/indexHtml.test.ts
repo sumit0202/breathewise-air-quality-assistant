@@ -35,6 +35,16 @@ describe('index.html', () => {
       assert.match(button, /type="(button|submit)"/);
   });
 
+  it('offers a skip link straight to the plan, whose heading can take focus', () => {
+    assert.match(html, /<a class="skip-link" href="#plan-heading">/);
+    assert.match(html, /<h2 id="plan-heading" tabindex="-1">/);
+  });
+
+  it('announces assistant mode changes and links them to the question box', () => {
+    assert.match(html, /id="chat-mode"[^>]*aria-live="polite"/);
+    assert.match(html, /aria-describedby="chat-input-hint chat-mode"/);
+  });
+
   it('provides polite status regions and a conversation log', () => {
     for (const id of ['form-status', 'aq-status', 'plan-status']) {
       assert.match(html, new RegExp(`id="${id}"[^>]*role="status"`), id);
@@ -56,8 +66,11 @@ describe('index.html', () => {
 });
 
 describe('styles.css', () => {
-  it('respects reduced motion and shows a visible focus ring', () => {
+  it('respects reduced motion, high contrast and forced colours, with visible focus', () => {
     assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+    assert.match(css, /@media \(prefers-contrast: more\)/);
+    assert.match(css, /@media \(forced-colors: active\)/);
+    assert.match(css, /\[hidden\] \{\s*display: none !important;/);
     assert.match(css, /:focus-visible\s*\{[^}]*outline: 3px solid/);
   });
 

@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { makeReading } from '../test-support/fixtures.ts';
 import { DEFAULT_CONTEXT } from './types.ts';
+import { parseAirQualityResult, parsePublicConfig } from './responseParsers.ts';
 import {
-  parseAirQualityResult,
   parseChatRequest,
-  parsePublicConfig,
   parseUserContext,
   sanitizeText,
   validateLocation,

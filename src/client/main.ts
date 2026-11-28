@@ -1,16 +1,16 @@
-import { answerWithRules } from '../shared/assistant.ts';
 import { buildDailyPlan } from '../shared/recommendations/plan.ts';
 import { DEFAULT_CONTEXT } from '../shared/types.ts';
-import type {
-  AirQualityResult,
-  ChatReply,
-  ChatTurn,
-  DailyPlan,
-  PublicConfig,
-  UserContext,
-} from '../shared/types.ts';
+import type { ChatTurn, DailyPlan, PublicConfig, UserContext } from '../shared/types.ts';
 import { LIMITS, sanitizeText } from '../shared/validation.ts';
+import { announce, createLatestOnly, NO_LOCATION_STATE, preflightState } from './airQualityFlow.ts';
 import { fetchAirQuality, fetchConfig, requestAiReply } from './api.ts';
+import {
+  appendHistory,
+  chatModeText,
+  isAiActive,
+  resolveReply,
+  servicesLine,
+} from './chatLogic.ts';
 import { buildContextFields, fillContextForm, parseContextForm } from './contextForm.ts';
 import { h } from './dom.ts';
 import { browserStorage, clearContext, loadContext, saveContext } from './storage.ts';
@@ -40,6 +40,7 @@ const els = {
   airBody: byId<HTMLDivElement>('aq-body'),
   airStatus: byId<HTMLParagraphElement>('aq-status'),
   airRefresh: byId<HTMLButtonElement>('aq-refresh'),
+  planHeading: byId<HTMLHeadingElement>('plan-heading'),
   planBody: byId<HTMLDivElement>('plan-body'),
   planStatus: byId<HTMLParagraphElement>('plan-status'),
   chatMode: byId<HTMLParagraphElement>('chat-mode'),
@@ -55,6 +56,7 @@ const els = {
 };
 
 const storage = browserStorage();
+const airRequests = createLatestOnly();
 
 const state: {
   context: UserContext;
@@ -62,32 +64,19 @@ const state: {
   config: PublicConfig | null;
   plan: DailyPlan;
   history: ChatTurn[];
-  airRequest: AbortController | null;
 } = {
   context: loadContext(storage) ?? { ...DEFAULT_CONTEXT },
-  airQuality: {
-    status: 'unavailable',
-    reason: 'no-location',
-    message: 'Add a city or area to see live air-quality data.',
-  },
+  airQuality: NO_LOCATION_STATE,
   config: null,
   plan: buildDailyPlan(DEFAULT_CONTEXT, null),
   history: [],
-  airRequest: null,
 };
 
-function announce(region: HTMLElement, message: string): void {
-  // Clearing first makes screen readers repeat identical consecutive messages.
-  region.textContent = '';
-  if (message) window.setTimeout(() => (region.textContent = message), 50);
-}
-
-function currentAirResult(): AirQualityResult | null {
-  return state.airQuality.status === 'loading' ? null : state.airQuality;
-}
+// ---------------------------------------------------------------- Plan and air quality
 
 function updatePlan(announceChange: boolean): void {
-  state.plan = buildDailyPlan(state.context, currentAirResult());
+  const airQuality = state.airQuality.status === 'loading' ? null : state.airQuality;
+  state.plan = buildDailyPlan(state.context, airQuality);
   renderPlan(els.planBody, state.plan);
   if (announceChange) announce(els.planStatus, planAnnouncement(state.plan));
 }
@@ -105,39 +94,28 @@ function showAirQuality(next: AirQualityViewState): void {
 }
 
 async function refreshAirQuality(): Promise<void> {
-  state.airRequest?.abort();
   const { location } = state.context;
-  if (!location) {
-    showAirQuality({
-      status: 'unavailable',
-      reason: 'no-location',
-      message: 'Add a city or area to see live air-quality data.',
-    });
+  const immediate = preflightState(location, state.config);
+  if (immediate) {
+    airRequests.cancel();
+    showAirQuality(immediate);
     updatePlan(true);
     return;
   }
-  if (state.config && !state.config.airQuality.enabled) {
-    showAirQuality({
-      status: 'unavailable',
-      reason: 'not-configured',
-      message: 'Live air-quality data is not enabled on this server.',
-    });
-    updatePlan(true);
-    return;
-  }
-  const controller = new AbortController();
-  state.airRequest = controller;
+  const request = airRequests.begin();
   showAirQuality({ status: 'loading', location });
   updatePlan(false);
   try {
-    const result = await fetchAirQuality(location, { signal: controller.signal });
-    if (state.airRequest !== controller) return;
+    const result = await fetchAirQuality(location, { signal: request.signal });
+    if (!request.isLatest()) return;
     showAirQuality(result);
     updatePlan(true);
   } catch {
     // Aborted because a newer request replaced this one.
   }
 }
+
+// ---------------------------------------------------------------- Details form
 
 function focusLocation(): void {
   els.location.focus();
@@ -172,7 +150,8 @@ function onSubmitContext(event: SubmitEvent): void {
   } else {
     updatePlan(true);
   }
-  els.planBody.closest('section')?.scrollIntoView({ block: 'start' });
+  // Move keyboard and screen-reader focus to the updated plan, not just the viewport.
+  els.planHeading.focus();
 }
 
 function onClearDetails(): void {
@@ -187,16 +166,10 @@ function onClearDetails(): void {
   announce(els.formStatus, 'Saved details cleared from this device.');
 }
 
-function aiActive(): boolean {
-  return Boolean(state.config?.ai.enabled && els.aiConsent.checked);
-}
+// ---------------------------------------------------------------- Assistant
 
 function updateChatMode(): void {
-  els.chatMode.textContent = aiActive()
-    ? 'Answers are written by Google Gemini using your details and plan.'
-    : state.config?.ai.enabled
-      ? 'Answers use built-in rules on this device. Tick the box above to allow AI answers.'
-      : 'Answers use built-in rules based on your plan. AI answers are not configured on this server.';
+  els.chatMode.textContent = chatModeText(state.config, els.aiConsent.checked);
 }
 
 async function ask(question: string): Promise<void> {
@@ -208,28 +181,19 @@ async function ask(question: string): Promise<void> {
   els.chatSend.disabled = true;
   els.chatRegion.setAttribute('aria-busy', 'true');
 
-  let reply: ChatReply | null = null;
-  if (aiActive()) {
-    reply = await requestAiReply({ message, context: state.context, history: state.history });
-    if (!reply) {
-      reply = {
-        ...answerWithRules(message, state.plan),
-        notice: 'The AI service isn’t available right now, so this answer uses the built-in rules.',
-      };
-    }
-  } else {
-    reply = answerWithRules(message, state.plan);
-  }
+  const reply = await resolveReply(message, {
+    aiActive: isAiActive(state.config, els.aiConsent.checked),
+    plan: state.plan,
+    context: state.context,
+    history: state.history,
+    requestAi: requestAiReply,
+  });
 
   pending.remove();
   els.chatRegion.setAttribute('aria-busy', 'false');
   els.chatLog.append(renderReply(reply));
   els.chatSend.disabled = false;
-  state.history = [
-    ...state.history,
-    { role: 'user' as const, text: message },
-    { role: 'assistant' as const, text: reply.text },
-  ].slice(-LIMITS.historyTurns);
+  state.history = appendHistory(state.history, message, reply);
   els.chatLog.lastElementChild?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -262,6 +226,8 @@ function setupChat(): void {
   els.aiConsent.addEventListener('change', updateChatMode);
 }
 
+// ---------------------------------------------------------------- Start-up
+
 async function init(): Promise<void> {
   els.fields.append(buildContextFields());
   fillContextForm(els.form, state.context);
@@ -274,9 +240,7 @@ async function init(): Promise<void> {
 
   state.config = await fetchConfig();
   els.aiConsentWrap.hidden = !state.config.ai.enabled;
-  if (state.config.services.length > 0) {
-    els.services.textContent = `Configured services: ${state.config.services.join(', ')}. The sources actually used for each reading are listed with it.`;
-  }
+  els.services.textContent = servicesLine(state.config);
   updateChatMode();
   await refreshAirQuality();
 }

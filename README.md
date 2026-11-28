@@ -75,16 +75,21 @@ Browser (vanilla TypeScript, no framework)            Node.js server (no depende
 └─────────────────────────────────────────┘            └──────────────────────────────────────────┘
 ```
 
-- `src/shared/`: types, validation, AQI categories, recommendation rules, plan builder and the
-  rule-based assistant. Pure functions used by both browser and server.
-- `src/server/`: a web-standard `Request → Response` handler (`app.ts`), the conditions
-  orchestrator (`conditions.ts`: Google first, per-service fallback), one small module per provider
-  in `providers/` (Google Air Quality, Geocoding, Weather, Pollen, Maps Static, Gemini, Open-Meteo),
-  prompt building, cache, rate limiter, static assets and a thin `node:http` adapter.
+- `src/shared/`: types, input validation (`validation.ts`), server-response parsers
+  (`responseParsers.ts`), AQI categories, the plan builder and the rule-based assistant. Pure
+  functions used by both browser and server.
+- `src/shared/recommendations/rules/`: one file per topic (`commute`, `activity`, `indoor`,
+  `family`, `community`) plus shared helpers in `core.ts`; `rules.ts` lists them in order.
 - `src/shared/googleLinks.ts`: keyless Google Maps and Google Calendar deep links attached to plan
   items; `src/shared/usAqi.ts`: EPA breakpoint AQI estimation.
-- `src/client/`: DOM rendering via a tiny `h()` helper that only ever sets text (never HTML), the
-  form, storage and API client.
+- `src/server/`: `app.ts` is a small router over a single route table; each endpoint lives in
+  `routes/` (`airQuality`, `chat`, `map`, `static`) with shared response helpers in
+  `responses.ts`. `conditions.ts` orchestrates providers (Google first, per-service fallback), and
+  `providers/` has one small module per external API. A thin `node:http` adapter runs it.
+- `src/client/`: `main.ts` only wires the DOM. Decisions live in testable modules: `chatLogic.ts`
+  (reply source, AI fallback, history), `airQualityFlow.ts` (preflight states, ignoring stale
+  responses, live-region announcements), plus views rendered with a tiny `h()` helper that only
+  ever sets text (never HTML).
 - `scripts/build.ts`: strips TypeScript types with Node's built-in `module.stripTypeScriptTypes`,
   walks the import graph from the client entry (and fails if browser code would import server
   code) and adds `modulepreload` hints.
@@ -202,12 +207,18 @@ All are optional; see [`.env.example`](.env.example). Copy it to `.env` (git-ign
 
 ```bash
 npm test               # unit and integration tests (node:test)
-npm run test:coverage  # same, with Node's built-in coverage report
+npm run test:coverage  # tests + coverage; fails below 95% lines, 85% branches, 90% functions
 npm run lint           # project lint rules (scripts/lintLib.ts)
-npm run typecheck      # strict TypeScript check; needs a TypeScript compiler (`tsc`) on PATH
+npm run typecheck      # strict TypeScript 6 check (fetched with npx)
+npm run format:check   # Prettier formatting check (fetched with npx)
 npm run build          # production build
-npm run check          # lint + test + build
+npm run check          # everything above, as run in CI
 ```
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type-check,
+formatting, coverage-gated tests and the build on every push to `main`. The suite has 200+ tests
+with about 98% line coverage; the browser start-up wiring in `main.ts` is the only code not
+loaded by tests.
 
 Tests cover the recommendation rules (missing or unavailable live data, sensitivities, commute
 modes, constraints, focus filtering, proportionality and wording safety), AQI categories and the
@@ -215,20 +226,23 @@ cleaner-window finder, input validation and sanitisation, the Open-Meteo provide
 not-found, HTTP errors, timeouts, malformed data), the Gemini integration (key handling, prompt
 fencing, blocked and failed responses), the HTTP app (security headers, CSP, caching, rate limits,
 CSRF and origin checks, method handling, path traversal, compression), the Node adapter (body
-limit), client storage, API parsing and form parsing, and static accessibility checks on the HTML
-and CSS.
+limit), client storage, API parsing, form parsing, chat and air-quality flow logic, view rendering
+(with a small fake DOM), and static accessibility checks on the HTML and CSS.
 
 The project lint enforces: no HTML-string DOM APIs, no `eval`, no `any`, no `console.log` in
 browser code, no focused tests, `.ts` relative imports and no committed secrets.
 
 ## Accessibility
 
-Semantic landmarks and headings, a skip link, labels and hints for every field, grouped choices in
-`fieldset`/`legend`, inline error messages linked to fields, polite live regions for loading, plan
-and form status, and a `log` region for the conversation. Status never relies on colour alone
+Semantic landmarks and headings, skip links to the main content and straight to the plan, labels
+and hints for every field, grouped choices in `fieldset`/`legend`, and inline error messages linked
+to fields. After "Update my plan", focus moves to the plan heading so keyboard and screen-reader
+users land on the result. Polite live regions announce loading, plan, form status and assistant
+mode changes, and a `log` region holds the conversation. Status never relies on colour alone
 (icons and text accompany every colour). Focus is always visible, touch targets are at least 44 px,
-light and dark palettes were chosen for WCAG AA text contrast, and reduced-motion and
-forced-colours preferences are respected.
+light and dark palettes were chosen for WCAG AA text contrast, and reduced-motion, high-contrast
+(`prefers-contrast: more`) and forced-colours preferences are respected. Links that open a new tab
+say so to screen readers.
 
 ## License
 

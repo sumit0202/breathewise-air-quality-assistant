@@ -170,6 +170,17 @@ a:hover {
   top: 1rem;
 }
 
+/* Headings that receive programmatic focus keep a visible indicator and clear the top edge. */
+h2[tabindex='-1'] {
+  scroll-margin-top: 1rem;
+}
+
+h2[tabindex='-1']:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
 .wrap {
   width: 100%;
   max-width: 1180px;
@@ -1010,6 +1021,20 @@ input[aria-invalid='true'] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--text);
+    --border: var(--text);
+  }
+
+  .basis,
+  .effort,
+  .chip,
+  .button.ghost {
+    border-width: 2px;
   }
 }
 

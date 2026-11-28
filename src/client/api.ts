@@ -1,9 +1,5 @@
-import {
-  isRecord,
-  parseAirQualityResult,
-  parsePublicConfig,
-  sanitizeText,
-} from '../shared/validation.ts';
+import { parseAirQualityResult, parsePublicConfig } from '../shared/responseParsers.ts';
+import { isRecord, sanitizeText } from '../shared/validation.ts';
 import type {
   AirQualityResult,
   ChatReply,
