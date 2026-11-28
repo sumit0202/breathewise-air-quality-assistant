@@ -73,8 +73,14 @@ export class FakeElement extends FakeNode {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
+  hidden = false;
+
   click(): void {
-    for (const listener of this.listeners.get('click') ?? []) listener();
+    this.dispatch('click');
+  }
+
+  dispatch(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) listener();
   }
 
   matches(selector: string): boolean {

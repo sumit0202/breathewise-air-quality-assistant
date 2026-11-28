@@ -1,10 +1,13 @@
-import { categorizeAqi, describeWindow, findCleanerWindow } from '../../shared/airQuality.ts';
-import type { AirQualityReading, AirQualityResult } from '../../shared/types.ts';
+import { categorizeAqi, describeWindow, readingCleanerWindow } from '../../shared/airQuality.ts';
+import type { AirQualityReading, AirQualityResult, SourceRef } from '../../shared/types.ts';
 import { h, icon } from '../dom.ts';
 import {
   formatCoordinates,
+  formatLocalIndex,
   formatMeasurement,
   formatObservedAt,
+  formatPollen,
+  formatWeather,
   placeLabel,
   toneFor,
 } from './format.ts';
@@ -14,12 +17,19 @@ export type AirQualityViewState = { status: 'loading'; location: string } | AirQ
 export interface AirQualityActions {
   onRetry: () => void;
   onAddLocation: () => void;
+  /** Show the proxied Google Maps Static image to confirm which place was matched. */
+  showMap?: boolean;
 }
 
-function renderReading(reading: AirQualityReading): HTMLElement {
+function renderReading(reading: AirQualityReading, showMap: boolean): HTMLElement {
   const category = categorizeAqi(reading.usAqi);
   const tone = category ? toneFor(category.level) : 'moderate';
-  const cleanerWindow = findCleanerWindow(reading.hourly, reading.usAqi);
+  const cleanerWindow = readingCleanerWindow(reading);
+  const sources = uniqueSources(reading);
+  const conditionRows: Array<[string, string]> = [];
+  if (reading.localIndex) conditionRows.push(['Local index', formatLocalIndex(reading.localIndex)]);
+  if (reading.weather) conditionRows.push(['Weather', formatWeather(reading.weather)]);
+  if (reading.pollen) conditionRows.push(['Pollen today', formatPollen(reading.pollen)]);
   const { pollutants } = reading;
   const rows: Array<[string, string, string]> = [
     ['PM2.5', 'Fine particles', formatMeasurement(pollutants.pm2_5)],
@@ -49,6 +59,14 @@ function renderReading(reading: AirQualityReading): HTMLElement {
           )
         : null,
       category ? h('p', { class: 'aq-guidance' }, category.guidance) : null,
+      reading.usAqiMethod === 'estimated'
+        ? h(
+            'p',
+            { class: 'aq-method' },
+            'US AQI estimated from current PM2.5 and PM10 (official AQI uses 24-hour averages). ',
+            h('span', { class: 'basis basis-estimate' }, 'Estimate'),
+          )
+        : null,
     ),
     h(
       'dl',
@@ -81,25 +99,70 @@ function renderReading(reading: AirQualityReading): HTMLElement {
           ),
         )
       : null,
+    conditionRows.length > 0
+      ? h(
+          'dl',
+          { class: 'conditions' },
+          conditionRows.map(([term, detail]) =>
+            h('div', {}, h('dt', {}, term), h('dd', {}, detail)),
+          ),
+        )
+      : null,
+    showMap
+      ? h('img', {
+          class: 'aq-map',
+          src: `/api/map?lat=${reading.place.latitude.toFixed(2)}&lng=${reading.place.longitude.toFixed(2)}`,
+          alt: `Map showing the matched location: ${placeLabel(reading.place)}`,
+          width: 480,
+          height: 240,
+          loading: 'lazy',
+          decoding: 'async',
+        })
+      : null,
     h(
       'p',
       { class: 'provenance' },
       h('span', { class: 'basis basis-live' }, 'Live data'),
-      ` Modelled for ${placeLabel(reading.place)} (${formatCoordinates(reading.place.latitude, reading.place.longitude)}), ${formatObservedAt(reading.observedAt)} local time (${reading.place.timezone}). Source: `,
-      h(
-        'a',
-        { href: reading.source.url, rel: 'noopener noreferrer', target: '_blank' },
-        reading.source.name,
-        h('span', { class: 'visually-hidden' }, ' (opens in a new tab)'),
-      ),
+      ` ${reading.source.method === 'combined' ? 'Reported' : 'Modelled'} for ${placeLabel(reading.place)} (${formatCoordinates(reading.place.latitude, reading.place.longitude)}), ${formatObservedAt(reading.observedAt)} local time (${reading.place.timezone}).`,
+    ),
+    h(
+      'p',
+      { class: 'provenance' },
+      'Sources: ',
+      sources.flatMap((source, index) => [
+        index > 0 ? ', ' : null,
+        h(
+          'a',
+          { href: source.url, rel: 'noopener noreferrer', target: '_blank' },
+          source.name,
+          h('span', { class: 'visually-hidden' }, ' (opens in a new tab)'),
+        ),
+      ]),
       '.',
     ),
     h(
       'p',
       { class: 'caveat' },
-      'This is computer-modelled data, not a reading from a nearby monitoring station, so local levels can differ. Follow official local advisories.',
+      reading.source.method === 'combined'
+        ? 'Google combines monitoring stations and models; values near you can still differ. Follow official local advisories.'
+        : 'This is computer-modelled data, not a reading from a nearby monitoring station, so local levels can differ. Follow official local advisories.',
     ),
   );
+}
+
+function uniqueSources(reading: AirQualityReading): SourceRef[] {
+  const all = [
+    reading.source,
+    reading.forecastSource,
+    reading.weather?.source,
+    reading.pollen?.source,
+  ];
+  const seen = new Set<string>();
+  return all.filter((source): source is SourceRef => {
+    if (!source || seen.has(source.name)) return false;
+    seen.add(source.name);
+    return true;
+  });
 }
 
 function renderUnavailable(
@@ -155,12 +218,16 @@ export function renderAirQuality(
       `Loading air quality for ${state.location}…`,
     );
   } else if (state.status === 'available') {
-    content = renderReading(state.reading);
+    content = renderReading(state.reading, actions.showMap === true);
   } else {
     content = renderUnavailable(state);
   }
   container.replaceChildren(content);
   container.querySelector('[data-action="retry"]')?.addEventListener('click', actions.onRetry);
+  const map = container.querySelector<HTMLImageElement>('img.aq-map');
+  map?.addEventListener('error', () => {
+    map.hidden = true;
+  });
   container
     .querySelector('[data-action="add-location"]')
     ?.addEventListener('click', actions.onAddLocation);

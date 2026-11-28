@@ -51,6 +51,7 @@ const els = {
   chatForm: byId<HTMLFormElement>('chat-form'),
   chatInput: byId<HTMLTextAreaElement>('chat-input'),
   chatSend: byId<HTMLButtonElement>('chat-send'),
+  services: byId<HTMLParagraphElement>('services-line'),
 };
 
 const storage = browserStorage();
@@ -96,6 +97,7 @@ function showAirQuality(next: AirQualityViewState): void {
   renderAirQuality(els.airBody, next, {
     onRetry: () => void refreshAirQuality(),
     onAddLocation: focusLocation,
+    showMap: state.config?.maps.enabled === true,
   });
   els.airRefresh.hidden =
     state.context.location === '' || state.config?.airQuality.enabled === false;
@@ -272,6 +274,9 @@ async function init(): Promise<void> {
 
   state.config = await fetchConfig();
   els.aiConsentWrap.hidden = !state.config.ai.enabled;
+  if (state.config.services.length > 0) {
+    els.services.textContent = `Configured services: ${state.config.services.join(', ')}. The sources actually used for each reading are listed with it.`;
+  }
   updateChatMode();
   await refreshAirQuality();
 }

@@ -617,6 +617,60 @@ input[aria-invalid='true'] {
   margin-top: 0.2rem;
 }
 
+.aq-method {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+.conditions {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+
+.conditions > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr;
+  gap: 0.75rem;
+}
+
+.conditions dt {
+  font-weight: 700;
+}
+
+.conditions dd {
+  margin: 0;
+}
+
+.aq-map {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--border);
+  margin-bottom: 1rem;
+  background: var(--surface-muted);
+}
+
+.rec-links {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.rec-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  font-weight: 600;
+}
+
 .provenance,
 .caveat {
   font-size: 0.92rem;

@@ -47,6 +47,21 @@ describe('renderPlan', () => {
     assert.equal(container.querySelector('ol')?.querySelectorAll('article').length, 3);
   });
 
+  it('renders Google Maps and Calendar links that open safely in a new tab', () => {
+    const container = new FakeElement('div');
+    renderPlan(asElement(container), plan);
+    const links = container.querySelectorAll('a');
+    assert.ok(links.length >= 2);
+    for (const link of links) {
+      assert.match(
+        link.getAttribute('href') ?? '',
+        /^https:\/\/(www\.google\.com\/maps|calendar\.google\.com)\//,
+      );
+      assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+      assert.match(link.textContent, /opens in a new tab/);
+    }
+  });
+
   it('shows prompts for missing context', () => {
     const container = new FakeElement('div');
     renderPlan(asElement(container), buildDailyPlan(makeContext(), null));
@@ -73,6 +88,61 @@ describe('renderAirQuality', () => {
     assert.equal(link?.getAttribute('rel'), 'noopener noreferrer');
     assert.equal(link?.getAttribute('href'), makeReading().source.url);
     assert.equal(container.getAttribute('aria-busy'), 'false');
+  });
+
+  it('shows Google extras: estimate note, local index, weather, pollen, map and every source', () => {
+    const container = new FakeElement('section');
+    const reading = makeReading({
+      usAqiMethod: 'estimated',
+      localIndex: { name: 'AQI (IN)', aqi: 342, category: 'Very poor air quality' },
+      weather: {
+        temperatureC: 16.4,
+        windKph: 4,
+        humidity: 72,
+        description: 'Haze',
+        source: { name: 'Google Weather API', url: 'https://developers.google.com/maps/weather' },
+      },
+      pollen: {
+        types: [{ name: 'Grass', category: 'Moderate', value: 3 }],
+        source: { name: 'Google Pollen API', url: 'https://developers.google.com/maps/pollen' },
+      },
+      source: {
+        name: 'Google Air Quality API',
+        url: 'https://developers.google.com/maps/aq',
+        method: 'combined',
+      },
+    });
+    renderAirQuality(
+      asElement(container),
+      { status: 'available', reading },
+      { ...noop, showMap: true },
+    );
+    const text = container.textContent;
+    assert.match(text, /estimated from current PM2\.5 and PM10/);
+    assert.match(text, /AQI \(IN\) 342 · Very poor air quality/);
+    assert.match(text, /Haze, 16 °C, wind 4 km\/h \(calm\), humidity 72%/);
+    assert.match(text, /Grass: Moderate/);
+    assert.match(text, /Google combines monitoring stations and models/);
+    const sources = container
+      .querySelectorAll('a')
+      .map((a) => a.textContent.replace(' (opens in a new tab)', ''));
+    assert.deepEqual(sources, [
+      'Google Air Quality API',
+      'Open-Meteo Air Quality API (CAMS forecast model)',
+      'Google Weather API',
+      'Google Pollen API',
+    ]);
+    const map = container.querySelector('img');
+    assert.equal(map?.getAttribute('src'), '/api/map?lat=28.65&lng=77.23');
+    assert.match(map?.getAttribute('alt') ?? '', /Delhi/);
+    map?.dispatch('error');
+    assert.equal((map as unknown as { hidden: boolean }).hidden, true, 'failed maps are hidden');
+  });
+
+  it('hides the map unless the server enables it', () => {
+    const container = new FakeElement('section');
+    renderAirQuality(asElement(container), available(252), noop);
+    assert.equal(container.querySelector('img'), null);
   });
 
   it('shows an unmistakable unavailable state with no values and a working retry', () => {

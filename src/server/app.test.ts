@@ -17,6 +17,10 @@ function setup(env: Env = {}, extraRoutes: Parameters<typeof stubFetch>[0] = {})
   const stub = stubFetch({
     'geocoding-api.open-meteo.com': () => jsonResponse(GEOCODE_DELHI),
     'air-quality-api.open-meteo.com': () => jsonResponse(AIR_QUALITY_DELHI),
+    'api.open-meteo.com': () =>
+      jsonResponse({
+        current: { temperature_2m: 15, wind_speed_10m: 10, relative_humidity_2m: 60 },
+      }),
     ...extraRoutes,
   });
   const index: StaticAsset = {
@@ -69,7 +73,54 @@ describe('GET /api/config', () => {
     assert.deepEqual(JSON.parse(text), {
       airQuality: { enabled: true, provider: 'Open-Meteo' },
       ai: { enabled: true, provider: 'Google Gemini' },
+      maps: { enabled: false },
+      services: [
+        'Open-Meteo air quality and weather',
+        'Google Gemini API (opt-in answers)',
+        'Google Maps links',
+        'Google Calendar links',
+      ],
     });
+  });
+});
+
+describe('GET /api/map', () => {
+  const png = () =>
+    new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } });
+
+  it('is not available without a Maps key', async () => {
+    const { request } = setup();
+    assert.equal((await request('/api/map?lat=28.6&lng=77.2')).status, 404);
+  });
+
+  it('proxies and caches the Google Maps Static image without exposing the key', async () => {
+    const { request, calls } = setup(
+      { GOOGLE_MAPS_API_KEY: 'secret-maps-key' },
+      { 'maps.googleapis.com': png },
+    );
+    const first = await request('/api/map?lat=28.6139&lng=77.209');
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('content-type'), 'image/png');
+    assert.equal(first.headers.get('cache-control'), 'public, max-age=86400');
+    assert.equal(
+      first.headers.get('content-security-policy'),
+      SECURITY_HEADERS['content-security-policy'],
+    );
+    assert.equal((await first.arrayBuffer()).byteLength, 4);
+    await request('/api/map?lat=28.6141&lng=77.2091');
+    assert.equal(calls.length, 1, 'nearby coordinates share one cached image');
+    assert.equal(calls[0]!.url.searchParams.get('center'), '28.61,77.21');
+  });
+
+  it('validates coordinates and reports upstream failures', async () => {
+    const { request } = setup(
+      { GOOGLE_MAPS_API_KEY: 'k' },
+      { 'maps.googleapis.com': () => new Response('denied', { status: 403 }) },
+    );
+    for (const query of ['', '?lat=abc&lng=1', '?lat=91&lng=0', '?lat=0']) {
+      assert.equal((await request(`/api/map${query}`)).status, 400, query);
+    }
+    assert.equal((await request('/api/map?lat=10&lng=10')).status, 502);
   });
 });
 
@@ -81,8 +132,9 @@ describe('GET /api/air-quality', () => {
     assert.equal(first.headers.get('cache-control'), 'private, max-age=300');
     const body = (await first.json()) as { status: string };
     assert.equal(body.status, 'available');
+    const upstreamCalls = calls.length;
     await request('/api/air-quality?location=delhi');
-    assert.equal(calls.length, 2, 'second lookup should be served from cache');
+    assert.equal(calls.length, upstreamCalls, 'second lookup should be served from cache');
   });
 
   it('returns an explicit unavailable state when the provider is disabled', async () => {

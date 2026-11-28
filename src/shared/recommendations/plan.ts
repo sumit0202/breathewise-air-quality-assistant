@@ -1,6 +1,8 @@
-import { describeWindow, findCleanerWindow, readingCategory } from '../airQuality.ts';
+import { describeWindow, readingCategory, readingCleanerWindow } from '../airQuality.ts';
+import { attachGoogleLinks } from '../googleLinks.ts';
 import { CATEGORY_LABELS } from '../types.ts';
 import type {
+  AirQualityReading,
   AirQualityResult,
   AqiCategory,
   DailyPlan,
@@ -71,6 +73,14 @@ export function missingContextPrompts(context: UserContext): string[] {
   return prompts;
 }
 
+/** Highest pollen index across plant types, with the types at that level. */
+export function peakPollen(reading: AirQualityReading): { level: number; types: string[] } | null {
+  const types = reading.pollen?.types ?? [];
+  if (types.length === 0) return null;
+  const level = Math.max(...types.map((type) => type.value));
+  return { level, types: types.filter((type) => type.value === level).map((type) => type.name) };
+}
+
 export function runRules(input: RuleInput, rules: readonly Rule[] = ALL_RULES): Recommendation[] {
   return rules
     .map((rule) => rule(input))
@@ -90,11 +100,23 @@ export function buildDailyPlan(
 ): DailyPlan {
   const reading = airQuality?.status === 'available' ? airQuality.reading : null;
   const category = readingCategory(reading);
-  const cleanerWindow = reading ? findCleanerWindow(reading.hourly, reading.usAqi) : null;
+  const cleanerWindow = reading ? readingCleanerWindow(reading) : null;
   const windowText =
     reading && cleanerWindow ? describeWindow(cleanerWindow, reading.observedAt) : null;
 
-  const items = runRules({ context, level: category?.level ?? null, cleanerWindow, windowText });
+  const items = attachGoogleLinks(
+    runRules({
+      context,
+      level: category?.level ?? null,
+      cleanerWindow,
+      windowText,
+      windKph: reading?.weather?.windKph ?? null,
+      pollen: reading ? peakPollen(reading) : null,
+    }),
+    context,
+    cleanerWindow,
+    reading?.place.timezone ?? null,
+  );
   const priorities = items.slice(0, PRIORITY_COUNT);
   const rest = items.slice(PRIORITY_COUNT);
 

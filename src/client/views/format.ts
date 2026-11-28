@@ -1,5 +1,12 @@
 import { formatLocalTime } from '../../shared/airQuality.ts';
-import type { AirQualityReading, ConcernLevel, Measurement } from '../../shared/types.ts';
+import type {
+  AirQualityReading,
+  ConcernLevel,
+  LocalIndex,
+  Measurement,
+  PollenSnapshot,
+  WeatherSnapshot,
+} from '../../shared/types.ts';
 
 export type Tone = 'good' | 'moderate' | 'sensitive' | 'unhealthy' | 'very-unhealthy' | 'hazardous';
 
@@ -34,6 +41,25 @@ export function formatObservedAt(observedAt: string): string {
   if (!match) return observedAt;
   const month = MONTHS[Number(match[2]) - 1] ?? match[2];
   return `${formatLocalTime(observedAt)} on ${Number(match[3])} ${month}`;
+}
+
+export function formatLocalIndex(index: LocalIndex): string {
+  return `${index.name} ${Math.round(index.aqi)}${index.category ? ` · ${index.category}` : ''}`;
+}
+
+export function formatWeather(weather: WeatherSnapshot): string {
+  const parts: string[] = [];
+  if (weather.description) parts.push(weather.description);
+  if (weather.temperatureC !== null) parts.push(`${Math.round(weather.temperatureC)} °C`);
+  if (weather.windKph !== null) {
+    parts.push(`wind ${Math.round(weather.windKph)} km/h${weather.windKph < 7 ? ' (calm)' : ''}`);
+  }
+  if (weather.humidity !== null) parts.push(`humidity ${Math.round(weather.humidity)}%`);
+  return parts.join(', ');
+}
+
+export function formatPollen(pollen: PollenSnapshot): string {
+  return pollen.types.map((type) => `${type.name}: ${type.category}`).join(' · ');
 }
 
 export function formatCoordinates(latitude: number, longitude: number): string {

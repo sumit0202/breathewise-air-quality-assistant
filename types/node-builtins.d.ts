@@ -112,6 +112,7 @@ declare module 'node:assert/strict' {
     doesNotMatch(value: string, pattern: RegExp, message?: string): void;
     throws(fn: () => unknown, expected?: RegExp, message?: string): void;
     doesNotThrow(fn: () => unknown, message?: string): void;
+    rejects(fn: () => Promise<unknown>, expected?: RegExp, message?: string): Promise<void>;
   }
   const assert: Assert;
   export default assert;

@@ -14,6 +14,10 @@ export interface RuleInput {
   cleanerWindow: CleanerWindow | null;
   /** Human-readable cleaner window, e.g. "14:00–16:00 today". */
   windowText: string | null;
+  /** Live wind speed, when a weather source responded. */
+  windKph?: number | null;
+  /** Highest live Universal Pollen Index (0–5) and the plant types at that level. */
+  pollen?: { level: number; types: string[] } | null;
 }
 
 export type Rule = (input: RuleInput) => Recommendation | null;
@@ -313,6 +317,28 @@ export const outdoorExercise: Rule = (input) => {
   });
 };
 
+export const CALM_WIND_KPH = 7;
+
+export const calmConditions: Rule = (input) => {
+  const { windKph, level } = input;
+  if (windKph === null || windKph === undefined || windKph >= CALM_WIND_KPH) return null;
+  if (level === null || level < 2) return null;
+  return rec({
+    id: 'conditions-calm',
+    category: 'activity',
+    title: 'Expect smog to linger in still air',
+    action:
+      'With little wind, pollution tends to build up rather than clear. Plan for conditions to stay similar for a while, and keep indoor steps in place instead of waiting for a quick improvement.',
+    rationale: 'Live weather data shows light winds at your location alongside elevated pollution.',
+    impact:
+      'Planning around lingering smog helps you keep exposure lower through the day instead of relaxing precautions too early.',
+    impactType: 'exposure',
+    effort: 'low',
+    basis: ['live'],
+    priority: score(27, input, 2),
+  });
+};
+
 // ---------------------------------------------------------------- Indoor air
 
 export const windowsAndVentilation: Rule = (input) => {
@@ -568,6 +594,28 @@ export const outdoorWorkerRule: Rule = (input) => {
   });
 };
 
+export const pollenRule: Rule = (input) => {
+  const { pollen, context } = input;
+  if (!pollen || pollen.level < 3) return null;
+  if (!has(context, 'respiratory') && !has(context, 'children')) return null;
+  const types = pollen.types.join(', ').toLowerCase();
+  return rec({
+    id: 'family-pollen',
+    category: 'family',
+    title: 'Pollen is elevated as well',
+    action: `Pollen${types ? ` (${types})` : ''} is moderate or higher today. After time outdoors, wash hands and face and change clothes, and keep bedroom windows closed.`,
+    rationale: has(context, 'respiratory')
+      ? 'Live pollen data is elevated and someone in your household has a lung condition.'
+      : 'Live pollen data is elevated and there are children in your household.',
+    impact:
+      'Pollen and smog together can make breathing symptoms worse for some people; reducing what you bring indoors lowers that combined exposure.',
+    impactType: 'exposure',
+    effort: 'low',
+    basis: ['live', 'yourDetails'],
+    priority: score(35, input, 2),
+  });
+};
+
 // ---------------------------------------------------------------- Community
 
 export const noBurning: Rule = (input) =>
@@ -613,6 +661,7 @@ export const ALL_RULES: readonly Rule[] = [
   travelTiming,
   cleanerWindowRule,
   outdoorExercise,
+  calmConditions,
   windowsAndVentilation,
   cleanerRoom,
   indoorSources,
@@ -623,6 +672,7 @@ export const ALL_RULES: readonly Rule[] = [
   heartRule,
   pregnancyRule,
   outdoorWorkerRule,
+  pollenRule,
   noBurning,
   neighbourCheckIn,
 ];

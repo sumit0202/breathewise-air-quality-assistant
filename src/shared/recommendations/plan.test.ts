@@ -216,6 +216,74 @@ describe('personalisation', () => {
   });
 });
 
+describe('weather and pollen', () => {
+  const weather = (windKph: number) => ({
+    temperatureC: 14,
+    windKph,
+    humidity: 80,
+    description: 'Haze',
+    source: { name: 'Google Weather API', url: 'https://developers.google.com/maps' },
+  });
+  const pollen = (value: number) => ({
+    types: [{ name: 'Grass', category: value >= 3 ? 'Moderate' : 'Low', value }],
+    source: { name: 'Google Pollen API', url: 'https://developers.google.com/maps' },
+  });
+
+  it('warns that smog may linger only with live calm wind and elevated pollution', () => {
+    assert.ok(
+      find(
+        buildDailyPlan(makeContext(), available(180, { weather: weather(3) })),
+        'conditions-calm',
+      ),
+    );
+    assert.equal(
+      find(
+        buildDailyPlan(makeContext(), available(180, { weather: weather(20) })),
+        'conditions-calm',
+      ),
+      undefined,
+    );
+    assert.equal(
+      find(
+        buildDailyPlan(makeContext(), available(40, { weather: weather(3) })),
+        'conditions-calm',
+      ),
+      undefined,
+    );
+    assert.equal(find(buildDailyPlan(makeContext(), null), 'conditions-calm'), undefined);
+  });
+
+  it('adds a pollen item for sensitive households when pollen is moderate or higher', () => {
+    const respiratory = makeContext({ household: ['respiratory'] });
+    const item = find(
+      buildDailyPlan(respiratory, available(120, { pollen: pollen(4) })),
+      'family-pollen',
+    );
+    assert.ok(item);
+    assert.match(item.action, /\(grass\)/);
+    assert.deepEqual(item.basis, ['live', 'yourDetails']);
+    assert.equal(
+      find(buildDailyPlan(respiratory, available(120, { pollen: pollen(2) })), 'family-pollen'),
+      undefined,
+    );
+    assert.equal(
+      find(buildDailyPlan(makeContext(), available(120, { pollen: pollen(5) })), 'family-pollen'),
+      undefined,
+    );
+  });
+
+  it('computes the cleaner window against the forecast source baseline', () => {
+    // Current value from another provider is low, but the forecast's own baseline is high.
+    const plan = buildDailyPlan(makeContext(), available(60, { forecastBaselineAqi: 252 }));
+    assert.ok(plan.cleanerWindow);
+    const none = buildDailyPlan(
+      makeContext(),
+      available(252, { hourly: [], forecastBaselineAqi: null }),
+    );
+    assert.equal(none.cleanerWindow, null);
+  });
+});
+
 describe('plan structure and wording', () => {
   it('shows a fixed number of priorities and does not repeat them in sections', () => {
     const plan = buildDailyPlan(

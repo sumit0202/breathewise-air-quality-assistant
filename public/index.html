@@ -84,7 +84,12 @@
           <summary>How your details are used</summary>
           <ul>
             <li>
-              <strong>City or area</strong> is sent to Open-Meteo to look up modelled air quality.
+              <strong>City or area</strong> is sent by our server to Google Maps Platform (when
+              configured) and Open-Meteo to look up air quality, weather and pollen.
+            </li>
+            <li>
+              Google Maps and Google Calendar links open in a new tab and send nothing until you
+              click them.
             </li>
             <li>
               <strong>Household, travel, schedule, home and constraints</strong> choose and rank the
@@ -173,10 +178,12 @@
           service and cannot guarantee health outcomes.
         </p>
         <p>
-          Air-quality data:
-          <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0),
-          based on Copernicus Atmosphere Monitoring Service (CAMS) model forecasts.
+          Air-quality data: Google Air Quality, Weather and Pollen APIs when configured, and
+          <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0,
+          based on Copernicus Atmosphere Monitoring Service model forecasts) as the forecast and
+          keyless fallback.
         </p>
+        <p id="services-line"></p>
       </div>
     </footer>
     <noscript>

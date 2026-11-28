@@ -6,153 +6,141 @@ import {
   jsonResponse,
   stubFetch,
 } from '../../test-support/fixtures.ts';
+import { fetchJson } from './http.ts';
 import {
-  choosePlace,
-  lookupAirQuality,
+  fetchOpenMeteoAirQuality,
+  fetchOpenMeteoWeather,
+  geocodeOpenMeteo,
   parseAirQuality,
   parseGeocoding,
+  parseOpenMeteoWeather,
   toIsoWithOffset,
 } from './openMeteo.ts';
+import { choosePlace, splitLocation } from './place.ts';
 
 const now = () => new Date('2026-11-28T11:01:00Z');
+const delhi = parseGeocoding(GEOCODE_DELHI)[0]!;
 
-function providers(
-  air: () => Response | Promise<Response> = () => jsonResponse(AIR_QUALITY_DELHI),
-) {
-  return stubFetch({
-    'geocoding-api.open-meteo.com': () => jsonResponse(GEOCODE_DELHI),
-    'air-quality-api.open-meteo.com': air,
-  });
-}
-
-describe('lookupAirQuality', () => {
-  it('returns a reading with source, timestamp and units', async () => {
-    const { fetch, calls } = providers();
-    const result = await lookupAirQuality('Delhi', { fetch, now });
-    assert.equal(result.status, 'available');
-    if (result.status !== 'available') return;
-    const { reading } = result;
-    assert.equal(reading.place.name, 'Delhi');
-    assert.equal(reading.place.country, 'India');
-    assert.equal(reading.usAqi, 252);
-    assert.deepEqual(reading.pollutants.pm2_5, { value: 121.1, unit: 'μg/m³' });
-    assert.equal(reading.observedAt, '2026-11-28T16:30:00+05:30');
-    assert.equal(reading.fetchedAt, '2026-11-28T11:01:00.000Z');
-    assert.equal(reading.source.method, 'modelled');
-    assert.equal(reading.hourly.length, 3);
-
-    const airCall = calls[1]!.url;
-    assert.equal(airCall.searchParams.get('latitude'), '28.6519');
-    assert.equal(airCall.searchParams.get('timezone'), 'auto');
-  });
-
-  it('sends only the place name to the geocoder, never other details', async () => {
-    const { fetch, calls } = providers();
-    await lookupAirQuality('Delhi, India', { fetch, now });
-    const geocode = calls[0]!.url;
-    assert.equal(geocode.searchParams.get('name'), 'Delhi');
-    assert.deepEqual([...geocode.searchParams.keys()].sort(), [
-      'count',
-      'format',
-      'language',
-      'name',
-    ]);
-  });
-
-  it('reports not-found without calling the air-quality API', async () => {
+describe('Open-Meteo geocoding', () => {
+  it('sends only the place name and prefers the qualifier match', async () => {
     const { fetch, calls } = stubFetch({
-      'geocoding-api.open-meteo.com': () => jsonResponse({ generationtime_ms: 0.1 }),
+      'geocoding-api.open-meteo.com': () => jsonResponse(GEOCODE_DELHI),
     });
-    const result = await lookupAirQuality('Atlantis', { fetch, now });
-    assert.equal(result.status, 'unavailable');
-    assert.equal(result.status === 'unavailable' && result.reason, 'not-found');
-    assert.equal(calls.length, 1);
+    const place = await geocodeOpenMeteo('Delhi, New York', { fetch, now });
+    assert.equal(place?.country, 'United States');
+    const url = calls[0]!.url;
+    assert.equal(url.searchParams.get('name'), 'Delhi');
+    assert.deepEqual([...url.searchParams.keys()].sort(), ['count', 'format', 'language', 'name']);
   });
 
-  it('turns HTTP errors into an unavailable result', async () => {
-    const { fetch } = providers(() => new Response('oops', { status: 502 }));
-    const result = await lookupAirQuality('Delhi', { fetch, now });
-    assert.deepEqual(result, {
-      status: 'unavailable',
-      reason: 'provider-error',
-      message: 'The air-quality service returned an error (HTTP 502).',
+  it('returns null when nothing matches', async () => {
+    const { fetch } = stubFetch({
+      'geocoding-api.open-meteo.com': () => jsonResponse({ generationtime_ms: 1 }),
     });
+    assert.equal(await geocodeOpenMeteo('Atlantis', { fetch, now }), null);
   });
 
-  it('handles timeouts', async () => {
-    const { fetch } = providers(
-      () =>
-        new Promise<Response>((_resolve, reject) => {
-          setTimeout(() => reject(new DOMException('The operation timed out.', 'TimeoutError')), 5);
-        }),
+  it('drops results with invalid coordinates and rejects malformed payloads', () => {
+    assert.deepEqual(
+      parseGeocoding({ results: [{ name: 'X', latitude: 999, longitude: 0 }, { name: 'Y' }] }),
+      [],
     );
-    const result = await lookupAirQuality('Delhi', { fetch, now, timeoutMs: 1 });
-    assert.equal(
-      result.status === 'unavailable' && result.message,
-      'The air-quality service did not respond in time.',
-    );
+    assert.throws(() => parseGeocoding({ results: 'nope' }));
+    assert.equal(delhi.timezone, 'Asia/Kolkata');
   });
 
-  it('handles network failures and invalid JSON', async () => {
-    const offline = await lookupAirQuality('Delhi', {
-      fetch: async () => {
-        throw new TypeError('fetch failed');
-      },
-      now,
-    });
-    assert.equal(
-      offline.status === 'unavailable' && offline.message,
-      'The air-quality service could not be reached.',
-    );
-
-    const { fetch } = providers(() => new Response('<html>', { status: 200 }));
-    const garbled = await lookupAirQuality('Delhi', { fetch, now });
-    assert.equal(garbled.status === 'unavailable' && garbled.reason, 'provider-error');
-  });
-});
-
-describe('parsers', () => {
-  const place = parseGeocoding(GEOCODE_DELHI)[0]!;
-
-  it('prefers the place matching a country or region qualifier', () => {
+  it('chooses places by country, region or country code', () => {
     const places = parseGeocoding(GEOCODE_DELHI);
     assert.equal(choosePlace(places, '')?.country, 'India');
-    assert.equal(choosePlace(places, 'New York')?.country, 'United States');
     assert.equal(choosePlace(places, 'us')?.country, 'United States');
     assert.equal(choosePlace(places, 'Narnia')?.country, 'India');
     assert.equal(choosePlace([], 'x'), null);
-  });
-
-  it('drops geocoding results with invalid coordinates', () => {
-    const places = parseGeocoding({
-      results: [{ name: 'X', latitude: 999, longitude: 0 }, { name: 'Y' }],
+    assert.deepEqual(splitLocation(' São Paulo , Brazil '), {
+      name: 'São Paulo',
+      qualifier: 'Brazil',
     });
-    assert.deepEqual(places, []);
-    assert.throws(() => parseGeocoding({ results: 'nope' }));
+  });
+});
+
+describe('Open-Meteo air quality', () => {
+  it('parses current values, units and the hourly forecast', async () => {
+    const { fetch, calls } = stubFetch({
+      'air-quality-api.open-meteo.com': () => jsonResponse(AIR_QUALITY_DELHI),
+    });
+    const air = await fetchOpenMeteoAirQuality(delhi, { fetch, now });
+    assert.equal(air.usAqi, 252);
+    assert.deepEqual(air.pollutants.pm2_5, { value: 121.1, unit: 'μg/m³' });
+    assert.equal(air.localTime, '2026-11-28T16:30');
+    assert.equal(air.offsetSeconds, 19800);
+    assert.equal(air.hourly.length, 3);
+    assert.equal(calls[0]!.url.searchParams.get('latitude'), '28.6519');
   });
 
-  it('rejects malformed air-quality payloads', () => {
-    assert.throws(() => parseAirQuality({}, place, now()));
-    assert.throws(() => parseAirQuality({ current: { time: 'yesterday' } }, place, now()));
+  it('rejects malformed payloads and ignores invalid values', () => {
+    assert.throws(() => parseAirQuality({}));
+    assert.throws(() => parseAirQuality({ current: { time: 'yesterday' } }));
     assert.throws(
-      () => parseAirQuality({ current: { time: '2026-11-28T10:00', us_aqi: null } }, place, now()),
+      () => parseAirQuality({ current: { time: '2026-11-28T10:00', us_aqi: null } }),
       /No current readings/,
     );
-  });
-
-  it('ignores negative or non-numeric pollutant values instead of displaying them', () => {
-    const payload = {
+    const air = parseAirQuality({
       ...AIR_QUALITY_DELHI,
-      current: { ...AIR_QUALITY_DELHI.current, pm10: -1, ozone: 'high' },
-    };
-    const reading = parseAirQuality(payload, place, now());
-    assert.equal(reading.pollutants.pm10, null);
-    assert.equal(reading.pollutants.ozone, null);
+      current: { ...AIR_QUALITY_DELHI.current, pm10: -1, ozone: 'x' },
+    });
+    assert.equal(air.pollutants.pm10, null);
+    assert.equal(air.pollutants.ozone, null);
   });
 
   it('formats UTC offsets', () => {
     assert.equal(toIsoWithOffset('2026-11-28T16:30', 19800), '2026-11-28T16:30:00+05:30');
     assert.equal(toIsoWithOffset('2026-11-28T06:00', -18000), '2026-11-28T06:00:00-05:00');
-    assert.equal(toIsoWithOffset('2026-11-28T06:00', 0), '2026-11-28T06:00:00+00:00');
+  });
+});
+
+describe('Open-Meteo weather', () => {
+  it('parses temperature, wind and humidity', async () => {
+    const { fetch } = stubFetch({
+      'api.open-meteo.com': () =>
+        jsonResponse({
+          current: { temperature_2m: 14.2, wind_speed_10m: 3.6, relative_humidity_2m: 81 },
+        }),
+    });
+    const weather = await fetchOpenMeteoWeather(delhi, { fetch, now });
+    assert.equal(weather.windKph, 3.6);
+    assert.equal(weather.source.name, 'Open-Meteo Weather API');
+  });
+
+  it('rejects empty weather', () => {
+    assert.throws(() => parseOpenMeteoWeather({ current: {} }));
+    assert.throws(() => parseOpenMeteoWeather(null));
+  });
+});
+
+describe('fetchJson', () => {
+  it('maps HTTP errors, timeouts, network failures and bad JSON to user-safe messages', async () => {
+    const run = (fetch: Parameters<typeof fetchJson>[2]['fetch']) =>
+      fetchJson('https://x.test/', {}, { fetch, now, timeoutMs: 1 }, 'The service').catch(
+        (error: { userMessage: string }) => error.userMessage,
+      );
+    assert.equal(
+      await run(async () => new Response('x', { status: 502 })),
+      'The service returned an error (HTTP 502).',
+    );
+    assert.equal(
+      await run(async () => {
+        throw new DOMException('timed out', 'TimeoutError');
+      }),
+      'The service did not respond in time.',
+    );
+    assert.equal(
+      await run(async () => {
+        throw new TypeError('fetch failed');
+      }),
+      'The service could not be reached.',
+    );
+    assert.equal(
+      await run(async () => new Response('<html>')),
+      'The service returned data in an unexpected format.',
+    );
   });
 });

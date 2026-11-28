@@ -13,10 +13,14 @@ import type {
   AirQualityResult,
   ChatTurn,
   HourlyPoint,
+  LocalIndex,
   Measurement,
+  PollenSnapshot,
   PublicConfig,
+  SourceRef,
   UnavailableReason,
   UserContext,
+  WeatherSnapshot,
 } from './types.ts';
 
 export const LIMITS = {
@@ -192,9 +196,69 @@ function parseReading(value: unknown): AirQualityReading | null {
       nitrogenDioxide: parseMeasurement(pollutants.nitrogenDioxide),
       ozone: parseMeasurement(pollutants.ozone),
     },
+    usAqiMethod: value.usAqiMethod === 'estimated' ? 'estimated' : 'provider',
+    localIndex: parseLocalIndex(value.localIndex),
     hourly,
-    source: { name: sanitizeText(source.name, 160), url: source.url, method: 'modelled' },
+    forecastBaselineAqi: finiteOrNull(value.forecastBaselineAqi),
+    forecastSource: parseSource(value.forecastSource),
+    weather: parseWeather(value.weather),
+    pollen: parsePollen(value.pollen),
+    source: {
+      name: sanitizeText(source.name, 160),
+      url: source.url,
+      method: source.method === 'combined' ? 'combined' : 'modelled',
+    },
   };
+}
+
+function parseSource(value: unknown): SourceRef | null {
+  if (!isRecord(value) || typeof value.name !== 'string' || typeof value.url !== 'string')
+    return null;
+  if (!value.url.startsWith('https://')) return null;
+  return { name: sanitizeText(value.name, 160), url: value.url };
+}
+
+function parseLocalIndex(value: unknown): LocalIndex | null {
+  if (!isRecord(value) || typeof value.name !== 'string') return null;
+  const aqi = finiteOrNull(value.aqi);
+  if (aqi === null) return null;
+  return {
+    name: sanitizeText(value.name, 60),
+    aqi,
+    category: typeof value.category === 'string' ? sanitizeText(value.category, 80) : null,
+  };
+}
+
+function parseWeather(value: unknown): WeatherSnapshot | null {
+  if (!isRecord(value)) return null;
+  const source = parseSource(value.source);
+  if (!source) return null;
+  return {
+    temperatureC: finiteOrNull(value.temperatureC),
+    windKph: finiteOrNull(value.windKph),
+    humidity: finiteOrNull(value.humidity),
+    description: typeof value.description === 'string' ? sanitizeText(value.description, 80) : null,
+    source,
+  };
+}
+
+function parsePollen(value: unknown): PollenSnapshot | null {
+  if (!isRecord(value) || !Array.isArray(value.types)) return null;
+  const source = parseSource(value.source);
+  if (!source) return null;
+  const types = value.types.filter(isRecord).flatMap((type) => {
+    const level = finiteOrNull(type.value);
+    if (typeof type.name !== 'string' || typeof type.category !== 'string' || level === null)
+      return [];
+    return [
+      {
+        name: sanitizeText(type.name, 40),
+        category: sanitizeText(type.category, 40),
+        value: level,
+      },
+    ];
+  });
+  return { types, source };
 }
 
 const UNAVAILABLE_REASONS: readonly UnavailableReason[] = [
@@ -222,11 +286,23 @@ export function parsePublicConfig(input: unknown): PublicConfig {
   const fallback: PublicConfig = {
     airQuality: { enabled: false, provider: null },
     ai: { enabled: false, provider: null },
+    maps: { enabled: false },
+    services: [],
   };
   if (!isRecord(input) || !isRecord(input.airQuality) || !isRecord(input.ai)) return fallback;
   const section = (value: Record<string, unknown>) => ({
     enabled: value.enabled === true,
     provider: typeof value.provider === 'string' ? sanitizeText(value.provider, 40) : null,
   });
-  return { airQuality: section(input.airQuality), ai: section(input.ai) };
+  return {
+    airQuality: section(input.airQuality),
+    ai: section(input.ai),
+    maps: { enabled: isRecord(input.maps) && input.maps.enabled === true },
+    services: Array.isArray(input.services)
+      ? input.services
+          .filter((service): service is string => typeof service === 'string')
+          .slice(0, 20)
+          .map((service) => sanitizeText(service, 80))
+      : [],
+  };
 }

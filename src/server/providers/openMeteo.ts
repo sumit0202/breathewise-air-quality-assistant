@@ -1,75 +1,39 @@
 import { isRecord, sanitizeText } from '../../shared/validation.ts';
-import type {
-  AirQualityReading,
-  AirQualityResult,
-  HourlyPoint,
-  Measurement,
-} from '../../shared/types.ts';
-
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
-export interface OpenMeteoDeps {
-  fetch: FetchLike;
-  now: () => Date;
-  timeoutMs?: number;
-}
+import type { HourlyPoint, Measurement, SourceRef, WeatherSnapshot } from '../../shared/types.ts';
+import { fetchJson, ProviderError } from './http.ts';
+import type { ProviderDeps } from './http.ts';
+import { choosePlace, isCoordinate, splitLocation } from './place.ts';
+import type { Place } from './place.ts';
 
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const AIR_QUALITY_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
-export const SOURCE = {
+const WEATHER_URL = 'https://api.open-meteo.com/v1/forecast';
+
+export const OPEN_METEO_AIR_SOURCE: SourceRef = {
   name: 'Open-Meteo Air Quality API (CAMS forecast model)',
   url: 'https://open-meteo.com/en/docs/air-quality-api',
-  method: 'modelled',
-} as const;
+};
+export const OPEN_METEO_WEATHER_SOURCE: SourceRef = {
+  name: 'Open-Meteo Weather API',
+  url: 'https://open-meteo.com/en/docs',
+};
 
-export class ProviderError extends Error {
-  readonly userMessage: string;
-  constructor(userMessage: string, options?: { cause?: unknown }) {
-    super(userMessage, options);
-    this.name = 'ProviderError';
-    this.userMessage = userMessage;
-  }
+export interface Pollutants {
+  pm2_5: Measurement | null;
+  pm10: Measurement | null;
+  nitrogenDioxide: Measurement | null;
+  ozone: Measurement | null;
 }
 
-async function getJson(url: string, deps: OpenMeteoDeps): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await deps.fetch(url, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 8000),
-    });
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === 'TimeoutError';
-    throw new ProviderError(
-      timedOut
-        ? 'The air-quality service did not respond in time.'
-        : 'The air-quality service could not be reached.',
-      { cause: error },
-    );
-  }
-  if (!response.ok) {
-    throw new ProviderError(`The air-quality service returned an error (HTTP ${response.status}).`);
-  }
-  try {
-    return await response.json();
-  } catch (error) {
-    throw new ProviderError('The air-quality service returned data in an unexpected format.', {
-      cause: error,
-    });
-  }
+export interface OpenMeteoAir {
+  /** Local wall-clock time `YYYY-MM-DDTHH:mm`. */
+  localTime: string;
+  offsetSeconds: number;
+  timezone: string;
+  usAqi: number | null;
+  pollutants: Pollutants;
+  hourly: HourlyPoint[];
 }
-
-interface Place {
-  name: string;
-  region: string | null;
-  country: string | null;
-  countryCode: string | null;
-  latitude: number;
-  longitude: number;
-}
-
-const isCoordinate = (value: unknown, limit: number): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
 
 export function parseGeocoding(payload: unknown): Place[] {
   if (!isRecord(payload)) throw new ProviderError('The location service returned unexpected data.');
@@ -90,22 +54,21 @@ export function parseGeocoding(payload: unknown): Place[] {
         countryCode: optional(result.country_code),
         latitude: result.latitude,
         longitude: result.longitude,
+        timezone: optional(result.timezone),
       },
     ];
   });
 }
 
-/** "Delhi, India" → prefer results whose region or country matches the text after the comma. */
-export function choosePlace(places: Place[], qualifier: string): Place | null {
-  if (places.length === 0) return null;
-  const wanted = qualifier.trim().toLowerCase();
-  if (!wanted) return places[0]!;
-  const matches = (value: string | null) => value !== null && value.toLowerCase().includes(wanted);
-  return (
-    places.find((place) => matches(place.country) || matches(place.region)) ??
-    places.find((place) => place.countryCode?.toLowerCase() === wanted) ??
-    places[0]!
-  );
+export async function geocodeOpenMeteo(
+  location: string,
+  deps: ProviderDeps,
+): Promise<Place | null> {
+  const { name, qualifier } = splitLocation(location);
+  const url = new URL(GEOCODING_URL);
+  url.search = new URLSearchParams({ name, count: '5', language: 'en', format: 'json' }).toString();
+  const payload = await fetchJson(url.toString(), {}, deps, 'The location service');
+  return choosePlace(parseGeocoding(payload), qualifier);
 }
 
 /** Open-Meteo reports local wall-clock time plus a UTC offset; combine into ISO 8601. */
@@ -130,21 +93,16 @@ function measurement(
   return { value, unit: typeof unit === 'string' ? sanitizeText(unit, 16) : 'μg/m³' };
 }
 
-export function parseAirQuality(
-  payload: unknown,
-  place: Place,
-  fetchedAt: Date,
-): AirQualityReading {
+export function parseAirQuality(payload: unknown): OpenMeteoAir {
   const malformed = () =>
     new ProviderError('The air-quality service returned data in an unexpected format.');
   if (!isRecord(payload) || !isRecord(payload.current)) throw malformed();
   const { current } = payload;
   const units = isRecord(payload.current_units) ? payload.current_units : {};
-  const offset = typeof payload.utc_offset_seconds === 'number' ? payload.utc_offset_seconds : 0;
   if (typeof current.time !== 'string' || !LOCAL_TIME.test(current.time)) throw malformed();
 
   const usAqi = measurement(current, units, 'us_aqi')?.value ?? null;
-  const pollutants = {
+  const pollutants: Pollutants = {
     pm2_5: measurement(current, units, 'pm2_5'),
     pm10: measurement(current, units, 'pm10'),
     nitrogenDioxide: measurement(current, units, 'nitrogen_dioxide'),
@@ -173,65 +131,67 @@ export function parseAirQuality(
   }
 
   return {
-    place: {
-      name: place.name,
-      region: place.region,
-      country: place.country,
-      latitude: place.latitude,
-      longitude: place.longitude,
-      timezone: typeof payload.timezone === 'string' ? sanitizeText(payload.timezone, 64) : 'UTC',
-    },
-    observedAt: toIsoWithOffset(current.time, offset),
-    fetchedAt: fetchedAt.toISOString(),
+    localTime: current.time,
+    offsetSeconds: typeof payload.utc_offset_seconds === 'number' ? payload.utc_offset_seconds : 0,
+    timezone: typeof payload.timezone === 'string' ? sanitizeText(payload.timezone, 64) : 'UTC',
     usAqi,
     pollutants,
     hourly,
-    source: { ...SOURCE },
   };
 }
 
-/** Geocodes a free-text location and fetches current air quality plus a 24-hour forecast. */
-export async function lookupAirQuality(
-  location: string,
-  deps: OpenMeteoDeps,
-): Promise<AirQualityResult> {
-  const [name = '', ...rest] = location.split(',');
-  const geocodeUrl = new URL(GEOCODING_URL);
-  geocodeUrl.search = new URLSearchParams({
-    name: name.trim(),
-    count: '5',
-    language: 'en',
-    format: 'json',
-  }).toString();
+const coordinates = (place: Place) => ({
+  latitude: place.latitude.toFixed(4),
+  longitude: place.longitude.toFixed(4),
+});
 
-  try {
-    const place = choosePlace(
-      parseGeocoding(await getJson(geocodeUrl.toString(), deps)),
-      rest.join(','),
-    );
-    if (!place) {
-      return {
-        status: 'unavailable',
-        reason: 'not-found',
-        message: `We couldn’t find “${location}”. Try a nearby city name, optionally followed by the country.`,
-      };
-    }
-    const airUrl = new URL(AIR_QUALITY_URL);
-    airUrl.search = new URLSearchParams({
-      latitude: place.latitude.toFixed(4),
-      longitude: place.longitude.toFixed(4),
-      current: 'us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone',
-      hourly: 'us_aqi',
-      forecast_hours: '24',
-      timezone: 'auto',
-    }).toString();
-    const reading = parseAirQuality(await getJson(airUrl.toString(), deps), place, deps.now());
-    return { status: 'available', reading };
-  } catch (error) {
-    const message =
-      error instanceof ProviderError
-        ? error.userMessage
-        : 'Live air-quality data could not be loaded.';
-    return { status: 'unavailable', reason: 'provider-error', message };
+/** Current air quality plus a 24-hour US AQI forecast (used for the cleaner-window estimate). */
+export async function fetchOpenMeteoAirQuality(
+  place: Place,
+  deps: ProviderDeps,
+): Promise<OpenMeteoAir> {
+  const url = new URL(AIR_QUALITY_URL);
+  url.search = new URLSearchParams({
+    ...coordinates(place),
+    current: 'us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone',
+    hourly: 'us_aqi',
+    forecast_hours: '24',
+    timezone: 'auto',
+  }).toString();
+  return parseAirQuality(await fetchJson(url.toString(), {}, deps));
+}
+
+const finite = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+export function parseOpenMeteoWeather(payload: unknown): WeatherSnapshot {
+  if (!isRecord(payload) || !isRecord(payload.current)) {
+    throw new ProviderError('The weather service returned unexpected data.');
   }
+  const { current } = payload;
+  const weather: WeatherSnapshot = {
+    temperatureC: finite(current.temperature_2m),
+    windKph: finite(current.wind_speed_10m),
+    humidity: finite(current.relative_humidity_2m),
+    description: null,
+    source: OPEN_METEO_WEATHER_SOURCE,
+  };
+  if (weather.temperatureC === null && weather.windKph === null && weather.humidity === null) {
+    throw new ProviderError('The weather service returned no current values.');
+  }
+  return weather;
+}
+
+export async function fetchOpenMeteoWeather(
+  place: Place,
+  deps: ProviderDeps,
+): Promise<WeatherSnapshot> {
+  const url = new URL(WEATHER_URL);
+  url.search = new URLSearchParams({
+    ...coordinates(place),
+    current: 'temperature_2m,relative_humidity_2m,wind_speed_10m',
+    wind_speed_unit: 'kmh',
+    timezone: 'auto',
+  }).toString();
+  return parseOpenMeteoWeather(await fetchJson(url.toString(), {}, deps, 'The weather service'));
 }

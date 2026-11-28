@@ -127,6 +127,50 @@ describe('parseAirQualityResult', () => {
     });
   });
 
+  it('round-trips Google extras and drops malformed ones', () => {
+    const reading = makeReading({
+      usAqiMethod: 'estimated',
+      localIndex: { name: 'AQI (IN)', aqi: 342, category: 'Very poor' },
+      weather: {
+        temperatureC: 16,
+        windKph: 4,
+        humidity: 70,
+        description: 'Haze',
+        source: { name: 'Google Weather API', url: 'https://developers.google.com/maps' },
+      },
+      pollen: {
+        types: [{ name: 'Grass', category: 'Moderate', value: 3 }],
+        source: { name: 'Google Pollen API', url: 'https://developers.google.com/maps' },
+      },
+      source: {
+        name: 'Google Air Quality API',
+        url: 'https://developers.google.com/maps',
+        method: 'combined',
+      },
+    });
+    assert.deepEqual(parseAirQualityResult({ status: 'available', reading }), {
+      status: 'available',
+      reading,
+    });
+
+    const tampered = {
+      ...reading,
+      localIndex: { name: 'x', aqi: 'high' },
+      weather: { windKph: 3, source: { name: 'x', url: 'http://insecure' } },
+      pollen: {
+        types: [{ name: 'Tree', category: 'Low', value: 'x' }, 7],
+        source: reading.pollen!.source,
+      },
+      forecastSource: 'nope',
+    };
+    const parsed = parseAirQualityResult({ status: 'available', reading: tampered });
+    assert.ok(parsed?.status === 'available');
+    assert.equal(parsed.reading.localIndex, null);
+    assert.equal(parsed.reading.weather, null);
+    assert.deepEqual(parsed.reading.pollen?.types, []);
+    assert.equal(parsed.reading.forecastSource, null);
+  });
+
   it('rejects readings with missing coordinates or non-https sources', () => {
     const reading = makeReading();
     assert.equal(
@@ -155,7 +199,20 @@ describe('parsePublicConfig', () => {
     assert.deepEqual(parsePublicConfig(undefined), {
       airQuality: { enabled: false, provider: null },
       ai: { enabled: false, provider: null },
+      maps: { enabled: false },
+      services: [],
     });
+  });
+
+  it('keeps only string services and a boolean maps flag', () => {
+    const config = parsePublicConfig({
+      airQuality: { enabled: true },
+      ai: { enabled: false },
+      maps: { enabled: 'yes' },
+      services: ['Google Air Quality API', 42, null],
+    });
+    assert.equal(config.maps.enabled, false);
+    assert.deepEqual(config.services, ['Google Air Quality API']);
   });
 
   it('only treats literal true as enabled', () => {

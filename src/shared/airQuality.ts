@@ -50,6 +50,11 @@ export function readingCategory(reading: AirQualityReading | null): AqiCategory 
   return reading ? categorizeAqi(reading.usAqi) : null;
 }
 
+/** Cleaner window computed only from the forecast source, against that source's own baseline. */
+export function readingCleanerWindow(reading: AirQualityReading): CleanerWindow | null {
+  return findCleanerWindow(reading.hourly, reading.forecastBaselineAqi ?? reading.usAqi);
+}
+
 /** `YYYY-MM-DDTHH:mm` → `HH:mm`, without timezone conversion (times are already local). */
 export function formatLocalTime(localTime: string): string {
   const match = /T(\d{2}:\d{2})/.exec(localTime);

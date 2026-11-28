@@ -39,7 +39,16 @@ export function makeReading(overrides: Partial<AirQualityReading> = {}): AirQual
       nitrogenDioxide: { value: 76.9, unit: 'μg/m³' },
       ozone: { value: 102, unit: 'μg/m³' },
     },
+    usAqiMethod: 'provider',
+    localIndex: null,
     hourly: hourlySeries(9, [252, 240, 210, 180, 170, 175, 190, 220, 250, 260, 262, 265]),
+    forecastBaselineAqi: 252,
+    forecastSource: {
+      name: 'Open-Meteo Air Quality API (CAMS forecast model)',
+      url: 'https://open-meteo.com/en/docs/air-quality-api',
+    },
+    weather: null,
+    pollen: null,
     source: {
       name: 'Open-Meteo Air Quality API (CAMS forecast model)',
       url: 'https://open-meteo.com/en/docs/air-quality-api',

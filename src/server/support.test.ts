@@ -13,8 +13,40 @@ describe('readConfig', () => {
       host: '0.0.0.0',
       airQualityProvider: 'open-meteo',
       gemini: null,
+      googleMapsKey: null,
       trustProxy: false,
     });
+  });
+
+  it('lists the Google services a Maps key enables, and keyless links always', () => {
+    const withKey = toPublicConfig(
+      readConfig({ GOOGLE_MAPS_API_KEY: 'secret-maps-key', GEMINI_API_KEY: 'secret-gemini-key' }),
+    );
+    assert.equal(withKey.maps.enabled, true);
+    assert.equal(withKey.airQuality.provider, 'Google Air Quality');
+    assert.deepEqual(withKey.services, [
+      'Google Air Quality API',
+      'Google Geocoding API',
+      'Google Weather API',
+      'Google Pollen API',
+      'Google Maps Static API',
+      'Open-Meteo (forecast and fallback)',
+      'Google Gemini API (opt-in answers)',
+      'Google Maps links',
+      'Google Calendar links',
+    ]);
+    const keyless = toPublicConfig(readConfig({}));
+    assert.equal(keyless.maps.enabled, false);
+    assert.deepEqual(keyless.services, [
+      'Open-Meteo air quality and weather',
+      'Google Maps links',
+      'Google Calendar links',
+    ]);
+    const disabled = toPublicConfig(
+      readConfig({ GOOGLE_MAPS_API_KEY: 'k', AIR_QUALITY_PROVIDER: 'none' }),
+    );
+    assert.equal(disabled.maps.enabled, false);
+    assert.doesNotMatch(JSON.stringify(withKey), /secret-/);
   });
 
   it('reads overrides and validates them', () => {

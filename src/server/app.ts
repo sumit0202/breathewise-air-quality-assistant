@@ -6,9 +6,11 @@ import { TtlCache } from './cache.ts';
 import { toPublicConfig } from './config.ts';
 import type { ServerConfig } from './config.ts';
 import { buildPromptData } from './prompt.ts';
+import { lookupConditions } from './conditions.ts';
 import { generateReply } from './providers/gemini.ts';
-import { lookupAirQuality } from './providers/openMeteo.ts';
-import type { FetchLike } from './providers/openMeteo.ts';
+import { fetchStaticMap, roundCoordinate } from './providers/googleStaticMap.ts';
+import type { MapImage } from './providers/googleStaticMap.ts';
+import type { FetchLike } from './providers/http.ts';
 import { RateLimiter } from './rateLimit.ts';
 
 export interface StaticAsset {
@@ -96,6 +98,8 @@ export function createApp(deps: AppDeps): Handler {
   const airCache = new TtlCache<Promise<AirQualityResult>>(200, () => now().getTime());
   const airLimiter = new RateLimiter(30, 60_000, () => now().getTime());
   const chatLimiter = new RateLimiter(10, 60_000, () => now().getTime());
+  const mapLimiter = new RateLimiter(20, 60_000, () => now().getTime());
+  const mapCache = new TtlCache<Promise<MapImage | null>>(100, () => now().getTime());
 
   /** De-duplicates concurrent lookups and caches results; errors are cached only briefly. */
   function getAirQuality(location: string): Promise<AirQualityResult> {
@@ -109,7 +113,11 @@ export function createApp(deps: AppDeps): Handler {
     const key = location.toLowerCase();
     const cached = airCache.get(key);
     if (cached) return cached;
-    const pending = lookupAirQuality(location, { fetch: deps.fetch, now });
+    const pending = lookupConditions(location, {
+      fetch: deps.fetch,
+      now,
+      googleKey: deps.config.googleMapsKey,
+    });
     airCache.set(key, pending, AIR_TTL_MS);
     void pending.then((result) => {
       if (result.status === 'unavailable' && result.reason === 'provider-error') {
@@ -142,6 +150,50 @@ export function createApp(deps: AppDeps): Handler {
       result,
       result.status === 'available' ? { 'cache-control': 'private, max-age=300' } : {},
     );
+  }
+
+  async function handleMap(url: URL, clientKey: string): Promise<Response> {
+    const key = deps.config.googleMapsKey;
+    if (!key || deps.config.airQualityProvider === 'none') {
+      return apiError(404, 'maps-not-configured', 'Maps are not configured on this server.');
+    }
+    const latitude = Number(url.searchParams.get('lat'));
+    const longitude = Number(url.searchParams.get('lng'));
+    const valid =
+      url.searchParams.has('lat') &&
+      url.searchParams.has('lng') &&
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180;
+    if (!valid) return apiError(400, 'invalid-coordinates', 'Provide valid lat and lng values.');
+    const limit = mapLimiter.check(clientKey);
+    if (!limit.allowed) {
+      return apiError(429, 'rate-limited', 'Too many requests. Please wait a moment.', {
+        'retry-after': String(limit.retryAfterSeconds),
+      });
+    }
+    const cacheKey = `${roundCoordinate(latitude)},${roundCoordinate(longitude)}`;
+    let pending = mapCache.get(cacheKey);
+    if (!pending) {
+      pending = fetchStaticMap(latitude, longitude, key, { fetch: deps.fetch, now }).catch(
+        () => null,
+      );
+      mapCache.set(cacheKey, pending, 24 * 60 * 60_000);
+    }
+    const image = await pending;
+    if (!image) {
+      mapCache.delete(cacheKey);
+      return apiError(502, 'map-unavailable', 'The map could not be loaded.');
+    }
+    return new Response(image.body as BodyInit, {
+      status: 200,
+      headers: {
+        'content-type': image.contentType,
+        'content-length': String(image.body.byteLength),
+        'cache-control': 'public, max-age=86400',
+      },
+    });
   }
 
   async function handleChat(request: Request, clientKey: string): Promise<Response> {
@@ -203,6 +255,8 @@ export function createApp(deps: AppDeps): Handler {
         return json(200, toPublicConfig(deps.config));
       case 'GET /api/air-quality':
         return handleAirQuality(url, clientKey);
+      case 'GET /api/map':
+        return handleMap(url, clientKey);
       case 'POST /api/chat':
         return handleChat(request, clientKey);
     }
@@ -210,6 +264,7 @@ export function createApp(deps: AppDeps): Handler {
       '/api/health': 'GET',
       '/api/config': 'GET',
       '/api/air-quality': 'GET',
+      '/api/map': 'GET',
       '/api/chat': 'POST',
     };
     const allowed = knownPaths[url.pathname];

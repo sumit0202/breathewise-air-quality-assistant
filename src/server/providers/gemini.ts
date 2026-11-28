@@ -1,7 +1,7 @@
 import { isRecord, sanitizeText } from '../../shared/validation.ts';
 import type { ChatTurn } from '../../shared/types.ts';
 import { SYSTEM_INSTRUCTION, fence } from '../prompt.ts';
-import type { FetchLike } from './openMeteo.ts';
+import type { FetchLike } from './http.ts';
 
 export interface GeminiOptions {
   apiKey: string;

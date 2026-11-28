@@ -56,7 +56,7 @@ function describeAirQuality(result: AirQualityResult | null, plan: DailyPlan): s
   const fmt = (label: string, m: { value: number; unit: string } | null) =>
     m ? `${label} ${m.value} ${m.unit}` : `${label} not reported`;
   const lines = [
-    `Source: ${reading.source.name} (modelled data, not a ground-station measurement)`,
+    `Source: ${reading.source.name} (${reading.source.method === 'combined' ? 'combined monitoring-station and model data' : 'modelled data, not a ground-station measurement'})`,
     `Place: ${[reading.place.name, reading.place.region, reading.place.country].filter(Boolean).join(', ')}`,
     `Time: ${reading.observedAt} (${reading.place.timezone})`,
     `US AQI: ${reading.usAqi ?? 'not reported'} (${plan.category.label})`,
@@ -67,6 +67,25 @@ function describeAirQuality(result: AirQualityResult | null, plan: DailyPlan): s
       fmt('O3', p.ozone),
     ].join('; '),
   ];
+  if (reading.usAqiMethod === 'estimated') {
+    lines.push('US AQI was estimated from current PM2.5 and PM10 concentrations.');
+  }
+  if (reading.localIndex) {
+    lines.push(
+      `Local index: ${reading.localIndex.name} ${reading.localIndex.aqi}${reading.localIndex.category ? ` (${reading.localIndex.category})` : ''}`,
+    );
+  }
+  if (reading.weather) {
+    const w = reading.weather;
+    lines.push(
+      `Weather (${w.source.name}): temperature ${w.temperatureC ?? 'n/a'} °C, wind ${w.windKph ?? 'n/a'} km/h, humidity ${w.humidity ?? 'n/a'}%`,
+    );
+  }
+  if (reading.pollen) {
+    lines.push(
+      `Pollen (${reading.pollen.source.name}): ${reading.pollen.types.map((t) => `${t.name} ${t.category}`).join('; ')}`,
+    );
+  }
   if (plan.cleanerWindow) {
     lines.push(
       `Forecast estimate: cleanest daytime window ${formatLocalTime(plan.cleanerWindow.start)}–${formatLocalTime(plan.cleanerWindow.end)} (about ${plan.cleanerWindow.averageAqi} US AQI).`,

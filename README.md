@@ -64,8 +64,9 @@ lets the assistant ground answers in exactly what the user sees.
 Browser (vanilla TypeScript, no framework)            Node.js server (no dependencies)
 ┌─────────────────────────────────────────┐            ┌──────────────────────────────────────────┐
 │ Form → validated UserContext            │  /api/air- │ Validation · rate limiting · 10-min cache │
-│ buildDailyPlan() (shared, pure)         │──quality──▶│ Open-Meteo geocoding + air-quality API    │
-│ Rule-based assistant (shared, pure)     │            │                                           │
+│ buildDailyPlan() (shared, pure)         │──quality──▶│ Google Geocoding · Air Quality · Weather  │
+│ + Google Maps / Calendar links          │            │ · Pollen  → fallback: Open-Meteo          │
+│ Rule-based assistant (shared, pure)     │  /api/map  │ Google Maps Static (proxied, key hidden)  │
 │ localStorage (optional, validated)      │ /api/chat  │ Gemini (only if key set + user opted in)  │
 │                                         │──(opt-in)─▶│ grounded prompt, fenced untrusted input   │
 └─────────────────────────────────────────┘            └──────────────────────────────────────────┘
@@ -73,20 +74,42 @@ Browser (vanilla TypeScript, no framework)            Node.js server (no depende
 
 - `src/shared/`: types, validation, AQI categories, recommendation rules, plan builder and the
   rule-based assistant. Pure functions used by both browser and server.
-- `src/server/`: a web-standard `Request → Response` handler (`app.ts`), providers
-  (`providers/openMeteo.ts`, `providers/gemini.ts`), prompt building, cache, rate limiter, static
-  assets and a thin `node:http` adapter.
+- `src/server/`: a web-standard `Request → Response` handler (`app.ts`), the conditions
+  orchestrator (`conditions.ts`: Google first, per-service fallback), one small module per provider
+  in `providers/` (Google Air Quality, Geocoding, Weather, Pollen, Maps Static, Gemini, Open-Meteo),
+  prompt building, cache, rate limiter, static assets and a thin `node:http` adapter.
+- `src/shared/googleLinks.ts`: keyless Google Maps and Google Calendar deep links attached to plan
+  items; `src/shared/usAqi.ts`: EPA breakpoint AQI estimation.
 - `src/client/`: DOM rendering via a tiny `h()` helper that only ever sets text (never HTML), the
   form, storage and API client.
 - `scripts/build.ts`: strips TypeScript types with Node's built-in `module.stripTypeScriptTypes`,
   walks the import graph from the client entry (and fails if browser code would import server
   code) and adds `modulepreload` hints.
 
+## Google services (8 integrations)
+
+| #   | Google service                                                                           | Used for                                                                                                                      | Needs                 | Without it                             |
+| --- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------------------------- |
+| 1   | [Gemini API](https://ai.google.dev/gemini-api/docs)                                      | Optional AI answers, grounded in the plan and live data, with fenced untrusted input                                          | `GEMINI_API_KEY`      | Rule-based assistant on the device     |
+| 2   | [Air Quality API](https://developers.google.com/maps/documentation/air-quality/overview) | Current pollutant concentrations, the official US EPA index where available, and the **local national index** (e.g. AQI (IN)) | `GOOGLE_MAPS_API_KEY` | Open-Meteo (CAMS model)                |
+| 3   | [Geocoding API](https://developers.google.com/maps/documentation/geocoding/overview)     | Resolving the typed city or area to coordinates                                                                               | `GOOGLE_MAPS_API_KEY` | Open-Meteo geocoding                   |
+| 4   | [Weather API](https://developers.google.com/maps/documentation/weather/overview)         | Temperature, humidity and wind; calm wind adds a "smog may linger" item                                                       | `GOOGLE_MAPS_API_KEY` | Open-Meteo weather                     |
+| 5   | [Pollen API](https://developers.google.com/maps/documentation/pollen/overview)           | Today's pollen index; adds a pollen item for households with lung conditions or children                                      | `GOOGLE_MAPS_API_KEY` | Pollen row hidden                      |
+| 6   | [Maps Static API](https://developers.google.com/maps/documentation/maps-static/overview) | A small map confirming which place was matched (e.g. Delhi, India vs Delhi, NY), proxied so the key stays server-side         | `GOOGLE_MAPS_API_KEY` | Map hidden                             |
+| 7   | [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)           | "Plan a transit route", "Find a route" and "Find indoor play spaces" links on relevant plan items                             | Nothing (keyless)     | Always on when a location is given     |
+| 8   | [Calendar event links](https://calendar.google.com/)                                     | "Add this window to Google Calendar" for the forecast cleaner-air window                                                      | Nothing (keyless)     | Always on when a cleaner window exists |
+
+Each keyed service is independent: if one is not enabled for the key or fails, only that piece
+falls back. Maps Platform APIs need a Google Cloud project with billing enabled; they include a
+monthly no-charge usage allowance, and the 10-minute server cache keeps usage low. Gemini has a
+free tier. The two link integrations are free and send nothing until the user clicks.
+
 ## Data sources and fallbacks
 
 | Situation                                 | Behaviour                                                                                                                                                |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Location given, provider reachable        | Live data from [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api) (CAMS forecast model, CC BY 4.0). No API key needed.         |
+| `GOOGLE_MAPS_API_KEY` set                 | Current conditions from Google Air Quality (combined station and model data); forecast and cleaner window from Open-Meteo, compared on its own baseline. |
+| No Google key, provider reachable         | Live data from [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api) (CAMS forecast model, CC BY 4.0). No API key needed.         |
 | No location                               | "No location yet" panel; plan uses general guidance and asks for a city.                                                                                 |
 | Location not found                        | Clear message and suggestion to try a nearby city.                                                                                                       |
 | Provider error, timeout or malformed data | Unmistakable **Live data unavailable** panel with a retry button. **No AQI, pollutant values or source are shown.** Plan falls back to general guidance. |
@@ -94,19 +117,24 @@ Browser (vanilla TypeScript, no framework)            Node.js server (no depende
 | No `GEMINI_API_KEY`                       | Assistant uses deterministic rules on the device and says so.                                                                                            |
 | Gemini error or timeout                   | Server falls back to rule-based answers with a visible notice.                                                                                           |
 
-Open-Meteo serves **modelled** data, not ground-station readings, and the UI says so. AQI values use
-the US EPA scale as reported by the provider.
+Open-Meteo serves **modelled** data, not ground-station readings, and the UI says so. When Google
+data is used outside the US, US AQI is **estimated** from current PM2.5 and PM10 with EPA
+breakpoints and labelled as an estimate; Google's local index is shown alongside it.
 
 ## Privacy and safety choices
 
 - **Data stays local by default.** Household, travel and home details are used on the device to
-  build the plan. Only the city name goes to the server and on to Open-Meteo. Nothing else is
-  sent unless AI answers are configured **and** the user ticks the consent box, which explains
-  that the question and details go to Google Gemini.
+  build the plan. Only the city name goes to the server, which looks it up with Google Maps
+  Platform (when configured) and Open-Meteo; map requests use coordinates rounded to about 1 km.
+  Nothing else is sent unless AI answers are configured **and** the user ticks the consent box,
+  which explains that the question and details go to Google Gemini. Google Maps and Calendar links
+  send nothing until clicked.
 - **No accounts, cookies, analytics or tracking**, and no browser permissions (geolocation,
   camera and microphone are disabled by `Permissions-Policy`).
-- **Secrets stay server-side.** The Gemini key is read from the environment, sent in a header and
-  never exposed to the browser (`/api/config` returns feature flags only).
+- **Secrets stay server-side.** Keys are read from the environment and never reach the browser
+  (`/api/config` returns feature flags only). Gemini, Air Quality, Weather and Pollen calls send
+  the key in the `x-goog-api-key` header; Geocoding and Maps Static require it as a URL parameter,
+  so those calls happen only on the server and the map image is proxied through `/api/map`.
 - **Untrusted input:** all user text, stored preferences, provider responses and AI output are
   validated and sanitised. The DOM is built with text nodes only. AI prompts fence user details,
   history and the question as data and instruct the model to ignore instructions inside them.
@@ -122,10 +150,13 @@ the US EPA scale as reported by the provider.
 
 ## Assumptions and limitations
 
-- Air quality is modelled (CAMS via Open-Meteo, roughly 10–40 km resolution), so street-level
-  conditions can differ. Users are pointed to official local advisories.
-- AQI categories follow the US EPA scale; local national indices (for example India's NAQI) may
-  label the same air differently.
+- Without a Google key, air quality is modelled (CAMS via Open-Meteo, roughly 10–40 km
+  resolution), so street-level conditions can differ. Users are pointed to official local
+  advisories.
+- Plan logic uses US EPA categories. With a Google key the local national index is displayed too;
+  without it, local indices (for example India's) may label the same air differently.
+- Google integrations are tested against recorded response shapes from Google's documentation;
+  they were not exercised against live Google endpoints in this repository's test suite.
 - The rule-based assistant matches topics by keywords. It is predictable and safe, but less fluent
   than the optional AI mode.
 - Impact is described as a direction (lowers exposure, cuts emissions) rather than numbers, on
@@ -154,14 +185,15 @@ docker run -p 8080:8080 breathewise
 
 All are optional; see [`.env.example`](.env.example). Copy it to `.env` (git-ignored) to use it.
 
-| Variable               | Default            | Purpose                                                                        |
-| ---------------------- | ------------------ | ------------------------------------------------------------------------------ |
-| `PORT`                 | `8080`             | HTTP port.                                                                     |
-| `HOST`                 | `0.0.0.0`          | Interface to bind.                                                             |
-| `AIR_QUALITY_PROVIDER` | `open-meteo`       | Set to `none` to disable live data (the app shows the unavailable state).      |
-| `GEMINI_API_KEY`       | _(empty)_          | Enables optional AI answers via Google Gemini. Never commit a real key.        |
-| `GEMINI_MODEL`         | `gemini-2.5-flash` | Gemini model name.                                                             |
-| `TRUST_PROXY`          | `false`            | Set `true` behind a trusted proxy (e.g. Cloud Run) to rate-limit by client IP. |
+| Variable               | Default            | Purpose                                                                                                 |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------------------------------- |
+| `PORT`                 | `8080`             | HTTP port.                                                                                              |
+| `HOST`                 | `0.0.0.0`          | Interface to bind.                                                                                      |
+| `AIR_QUALITY_PROVIDER` | `open-meteo`       | Set to `none` to disable live data (the app shows the unavailable state).                               |
+| `GOOGLE_MAPS_API_KEY`  | _(empty)_          | Enables Google Air Quality, Geocoding, Weather, Pollen and Maps Static. Restrict the key to those APIs. |
+| `GEMINI_API_KEY`       | _(empty)_          | Enables optional AI answers via Google Gemini. Never commit a real key.                                 |
+| `GEMINI_MODEL`         | `gemini-2.5-flash` | Gemini model name.                                                                                      |
+| `TRUST_PROXY`          | `false`            | Set `true` behind a trusted proxy (e.g. Cloud Run) to rate-limit by client IP.                          |
 
 ## Tests and quality checks
 

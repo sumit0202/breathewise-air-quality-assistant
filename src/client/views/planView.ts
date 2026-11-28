@@ -49,6 +49,25 @@ export function renderRecommendation(item: Recommendation): HTMLElement {
         ? h('div', {}, h('dt', {}, 'Lower-effort option'), h('dd', {}, item.lowerEffort))
         : null,
     ),
+    item.links && item.links.length > 0
+      ? h(
+          'ul',
+          { class: 'rec-links' },
+          item.links.map((link) =>
+            h(
+              'li',
+              {},
+              h(
+                'a',
+                { href: link.url, target: '_blank', rel: 'noopener noreferrer' },
+                icon(link.kind === 'calendar' ? 'calendar' : 'map'),
+                link.label,
+                h('span', { class: 'visually-hidden' }, ' (opens in a new tab)'),
+              ),
+            ),
+          ),
+        )
+      : null,
     h(
       'footer',
       { class: 'rec-meta' },
