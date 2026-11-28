@@ -66,9 +66,3 @@ export function icon(name: IconName, className = 'icon'): SVGSVGElement {
   svg.appendChild(path);
   return svg;
 }
-
-let idCounter = 0;
-export function uniqueId(prefix: string): string {
-  idCounter += 1;
-  return `${prefix}-${idCounter}`;
-}

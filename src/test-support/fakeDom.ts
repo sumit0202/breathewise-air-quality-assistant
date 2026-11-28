@@ -74,6 +74,17 @@ export class FakeElement extends FakeNode {
   }
 
   hidden = false;
+  checked = false;
+  private valueOverride: string | null = null;
+
+  /** Like a real form control, `value` reflects the attribute until it is assigned. */
+  get value(): string {
+    return this.valueOverride ?? this.getAttribute('value') ?? '';
+  }
+
+  set value(next: string) {
+    this.valueOverride = next;
+  }
 
   click(): void {
     this.dispatch('click');

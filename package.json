@@ -13,7 +13,7 @@
     "start": "node --env-file-if-exists=.env src/server/index.ts",
     "dev": "node scripts/build.ts && node --env-file-if-exists=.env --watch src/server/index.ts",
     "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=85 --test-coverage-functions=90 --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-exclude=\"src/test-support/**\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=99 --test-coverage-branches=93 --test-coverage-functions=97 --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-exclude=\"src/test-support/**\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "lint": "node scripts/lint.ts",
     "typecheck": "npx --yes --package=typescript@6.0.3 tsc -p tsconfig.json",
     "format:check": "npx --yes prettier@3.7.4 --check .",

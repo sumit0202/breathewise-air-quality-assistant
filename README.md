@@ -208,7 +208,7 @@ All are optional; see [`.env.example`](.env.example). Copy it to `.env` (git-ign
 
 ```bash
 npm test               # unit and integration tests (node:test)
-npm run test:coverage  # tests + coverage; fails below 95% lines, 85% branches, 90% functions
+npm run test:coverage  # tests + coverage; fails below 99% lines, 93% branches, 97% functions
 npm run lint           # project lint rules (scripts/lintLib.ts)
 npm run typecheck      # strict TypeScript 6 check (fetched with npx)
 npm run format:check   # Prettier formatting check (fetched with npx)
@@ -217,9 +217,9 @@ npm run check          # everything above, as run in CI
 ```
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, type-check,
-formatting, coverage-gated tests and the build on every push to `main`. The suite has 200+ tests
-with about 98% line coverage; the browser start-up wiring in `main.ts` is the only code not
-loaded by tests.
+formatting, coverage-gated tests and the build on every push to `main`. The suite has 230+ tests
+with about 99.9% line, 95% branch and 98% function coverage; the browser start-up wiring in
+`main.ts` is the only code not loaded by tests.
 
 Tests cover the recommendation rules (missing or unavailable live data, sensitivities, commute
 modes, constraints, focus filtering, proportionality and wording safety), AQI categories and the

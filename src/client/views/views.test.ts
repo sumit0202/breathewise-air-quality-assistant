@@ -3,10 +3,11 @@ import { before, describe, it } from 'node:test';
 import { allItems, buildDailyPlan } from '../../shared/recommendations/plan.ts';
 import { asElement, asFake, FakeElement, installFakeDocument } from '../../test-support/fakeDom.ts';
 import { available, makeContext, makeReading, UNAVAILABLE } from '../../test-support/fixtures.ts';
-import { buildContextFields } from '../contextForm.ts';
+import { buildContextFields, fillContextForm } from '../contextForm.ts';
 import { h } from '../dom.ts';
 import { airQualityAnnouncement, renderAirQuality } from './airQualityView.ts';
-import { renderReply, renderUserMessage } from './chatView.ts';
+import { renderPending, renderReply, renderUserMessage } from './chatView.ts';
+import { formatObservedAt, formatWeather, placeLabel } from './format.ts';
 import { planAnnouncement, renderPlan } from './planView.ts';
 
 before(installFakeDocument);
@@ -205,6 +206,90 @@ describe('chat messages', () => {
     assert.match(rules.textContent, /Rule-based answer/);
     assert.match(rules.textContent, /AI unavailable\./);
     assert.equal(rules.querySelector('ul')?.querySelectorAll('li').length, 2);
+  });
+});
+
+describe('renderPending', () => {
+  it('shows a busy placeholder with a decorative spinner', () => {
+    const pending = asFake(renderPending());
+    assert.match(pending.className, /msg-pending/);
+    assert.match(pending.textContent, /Thinking…/);
+    assert.equal(pending.querySelector('.spinner')?.getAttribute('aria-hidden'), 'true');
+  });
+});
+
+describe('fillContextForm', () => {
+  it('restores saved details into the form controls', () => {
+    const form = new FakeElement('form');
+    const location = new FakeElement('input');
+    location.setAttribute('name', 'location');
+    form.append(location, asFake(buildContextFields()));
+    Object.assign(form, {
+      elements: { namedItem: (name: string) => form.querySelector(`[name="${name}"]`) },
+    });
+
+    fillContextForm(
+      asElement<HTMLFormElement>(form),
+      makeContext({
+        location: 'Pune',
+        household: ['children'],
+        commute: 'cycle',
+        outdoorTimes: ['evening'],
+        focus: 'indoor',
+        constraints: ['tightBudget'],
+        purifier: 'yes',
+        heating: 'gas',
+      }),
+    );
+
+    const value = (name: string) => form.querySelector(`[name="${name}"]`)?.value;
+    const checked = form
+      .querySelectorAll('input')
+      .filter((input) => input.checked)
+      .map((input) => `${input.getAttribute('name')}=${input.value}`);
+    assert.equal(value('location'), 'Pune');
+    assert.equal(value('commute'), 'cycle');
+    assert.equal(value('purifier'), 'yes');
+    assert.equal(value('heating'), 'gas');
+    assert.deepEqual(checked.sort(), [
+      'constraints=tightBudget',
+      'focus=indoor',
+      'household=children',
+      'outdoorTimes=evening',
+    ]);
+  });
+
+  it('shows "prefer not to say" when commute is not provided', () => {
+    const form = new FakeElement('form');
+    form.append(asFake(buildContextFields()));
+    Object.assign(form, {
+      elements: { namedItem: (name: string) => form.querySelector(`[name="${name}"]`) },
+    });
+    fillContextForm(asElement<HTMLFormElement>(form), makeContext());
+    assert.equal(form.querySelector('[name="commute"]')?.value, '');
+  });
+});
+
+describe('formatting edge cases', () => {
+  const source = { name: 'Open-Meteo Weather API', url: 'https://open-meteo.com/en/docs' };
+
+  it('formats partial weather without empty parts', () => {
+    assert.equal(
+      formatWeather({ temperatureC: null, windKph: 12, humidity: null, description: null, source }),
+      'wind 12 km/h',
+    );
+    assert.equal(
+      formatWeather({ temperatureC: 5.4, windKph: null, humidity: 90, description: 'Fog', source }),
+      'Fog, 5 °C, humidity 90%',
+    );
+  });
+
+  it('leaves unexpected timestamps unchanged and drops repeated place parts', () => {
+    assert.equal(formatObservedAt('soon'), 'soon');
+    assert.equal(
+      placeLabel({ ...makeReading().place, name: 'Delhi', region: 'Delhi', country: 'India' }),
+      'Delhi, India',
+    );
   });
 });
 
