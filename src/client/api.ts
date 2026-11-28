@@ -93,7 +93,8 @@ export async function requestAiReply(
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(body),
-      signal: withTimeout(20_000),
+      // The server may try up to three Gemini models (about 9 s each) before falling back.
+      signal: withTimeout(32_000),
     });
     if (!response.ok) return null;
     return parseChatReply(await response.json());

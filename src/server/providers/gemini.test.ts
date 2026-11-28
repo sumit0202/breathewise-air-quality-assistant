@@ -167,6 +167,8 @@ describe('generateReply', () => {
     assert.deepEqual(reasons, [
       'Gemini HTTP 403 PERMISSION_DENIED: API key [redacted] is blocked.',
       'Gemini returned no text (finishReason MAX_TOKENS)',
+      'Gemini request failed: TimeoutError (retrying with gemini-flash-latest)',
+      'Gemini request failed: TimeoutError (retrying with gemini-flash-lite-latest)',
       'Gemini request failed: TimeoutError',
     ]);
   });
@@ -189,6 +191,25 @@ describe('generateReply', () => {
     assert.equal(urls.length, 2);
     assert.match(urls[1]!, /models\/gemini-flash-latest:generateContent$/);
     assert.match(reasons[0]!, /HTTP 404 NOT_FOUND.*retrying with gemini-flash-latest/);
+  });
+
+  it('moves to the next model when a model is overloaded (503)', async () => {
+    const urls: string[] = [];
+    const reply = await generateReply(request, {
+      apiKey: 'k',
+      model: 'gemini-3.8-flash',
+      fetch: async (url) => {
+        urls.push(url);
+        return url.includes('flash-lite-latest')
+          ? jsonResponse(okPayload)
+          : jsonResponse({ error: { status: 'UNAVAILABLE', message: 'high demand' } }, 503);
+      },
+    });
+    assert.equal(reply, 'Keep windows closed. Use the cleaner room.');
+    assert.deepEqual(
+      urls.map((url) => /models\/([^:]+):/.exec(url)?.[1]),
+      ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
+    );
   });
 
   it('does not retry other errors', async () => {

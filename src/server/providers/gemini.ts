@@ -84,8 +84,14 @@ export function describeGeminiFailure(status: number | null, payload: unknown): 
   return `Gemini returned no text${finish ? ` (finishReason ${finish})` : ''}${blocked ? ` (blockReason ${blocked})` : ''}`;
 }
 
-/** Google's alias for the current Flash model, used if the configured model has been retired. */
-export const FALLBACK_MODEL = 'gemini-flash-latest';
+/**
+ * Google's aliases for current Flash models, tried in order when the configured model is retired
+ * or temporarily overloaded.
+ */
+export const FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'] as const;
+
+/** Missing/retired model, or a transient server-side problem worth trying another model for. */
+const RETRYABLE_STATUSES = new Set([404, 500, 502, 503, 504]);
 
 export async function generateReply(
   request: GeminiRequest,
@@ -96,30 +102,37 @@ export async function generateReply(
     return null;
   };
   const body = JSON.stringify(buildGeminiBody(request));
-  const models =
-    options.model === FALLBACK_MODEL ? [options.model] : [options.model, FALLBACK_MODEL];
-  try {
-    for (const [attempt, model] of models.entries()) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const response = await options.fetch(url, {
+  const models = [options.model, ...FALLBACK_MODELS.filter((model) => model !== options.model)];
+  for (const [attempt, model] of models.entries()) {
+    const next = models[attempt + 1];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    let response: Response;
+    try {
+      response = await options.fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
         body,
-        signal: AbortSignal.timeout(options.timeoutMs ?? 20000),
+        // Short per-attempt timeout so all attempts fit inside the browser's request timeout.
+        signal: AbortSignal.timeout(options.timeoutMs ?? 9000),
       });
-      const payload: unknown = await response.json().catch(() => null);
-      // Only a missing/retired model is worth retrying; other errors would fail the same way.
-      if (response.status === 404 && attempt < models.length - 1) {
-        options.onFailure?.(
-          `${describeGeminiFailure(404, payload)} (retrying with ${FALLBACK_MODEL})`,
-        );
+    } catch (error) {
+      const reason = `Gemini request failed: ${error instanceof Error ? error.name : 'unknown error'}`;
+      if (next) {
+        options.onFailure?.(`${reason} (retrying with ${next})`);
         continue;
       }
-      if (!response.ok) return fail(describeGeminiFailure(response.status, payload));
-      return parseGeminiResponse(payload) ?? fail(describeGeminiFailure(null, payload));
+      return fail(reason);
     }
-    return null;
-  } catch (error) {
-    return fail(`Gemini request failed: ${error instanceof Error ? error.name : 'unknown error'}`);
+    const payload: unknown = await response.json().catch(() => null);
+    // Auth, quota and bad-request errors would fail the same way on every model, so stop there.
+    if (RETRYABLE_STATUSES.has(response.status) && next) {
+      options.onFailure?.(
+        `${describeGeminiFailure(response.status, payload)} (retrying with ${next})`,
+      );
+      continue;
+    }
+    if (!response.ok) return fail(describeGeminiFailure(response.status, payload));
+    return parseGeminiResponse(payload) ?? fail(describeGeminiFailure(null, payload));
   }
+  return null;
 }
