@@ -235,7 +235,11 @@ export function createApp(deps: AppDeps): Handler {
     const plan = buildDailyPlan(context, airQuality);
     const text = await generateReply(
       { promptData: buildPromptData(context, airQuality, plan), history, question: message },
-      { ...deps.config.gemini, fetch: deps.fetch },
+      {
+        ...deps.config.gemini,
+        fetch: deps.fetch,
+        onFailure: (reason) => logError('Gemini fallback to rules', reason),
+      },
     );
     const reply: ChatReply = text
       ? { source: 'ai', text, items: [] }

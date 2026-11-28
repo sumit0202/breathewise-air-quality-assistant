@@ -36,7 +36,7 @@ export function buildGeminiBody({ promptData, history, question }: GeminiRequest
     ],
     generationConfig: {
       temperature: 0.3,
-      maxOutputTokens: 512,
+      maxOutputTokens: 1024,
       thinkingConfig: { thinkingBudget: 0 },
     },
   };
@@ -60,21 +60,50 @@ export function parseGeminiResponse(payload: unknown): string | null {
   return clean || null;
 }
 
+/** Short, key-free description of why Gemini produced no reply, for server logs. */
+export function describeGeminiFailure(status: number | null, payload: unknown): string {
+  if (status !== null && status >= 400) {
+    const error = isRecord(payload) && isRecord(payload.error) ? payload.error : {};
+    const code = typeof error.status === 'string' ? ` ${error.status}` : '';
+    const message =
+      typeof error.message === 'string' ? `: ${sanitizeText(error.message, 200)}` : '';
+    return `Gemini HTTP ${status}${code}${message}`;
+  }
+  const candidate =
+    isRecord(payload) && Array.isArray(payload.candidates) ? payload.candidates[0] : undefined;
+  const finish =
+    isRecord(candidate) && typeof candidate.finishReason === 'string'
+      ? candidate.finishReason
+      : null;
+  const blocked =
+    isRecord(payload) &&
+    isRecord(payload.promptFeedback) &&
+    typeof payload.promptFeedback.blockReason === 'string'
+      ? payload.promptFeedback.blockReason
+      : null;
+  return `Gemini returned no text${finish ? ` (finishReason ${finish})` : ''}${blocked ? ` (blockReason ${blocked})` : ''}`;
+}
+
 export async function generateReply(
   request: GeminiRequest,
-  options: GeminiOptions,
+  options: GeminiOptions & { onFailure?: (reason: string) => void },
 ): Promise<string | null> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`;
+  const fail = (reason: string) => {
+    options.onFailure?.(reason.split(options.apiKey).join('[redacted]'));
+    return null;
+  };
   try {
     const response = await options.fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
       body: JSON.stringify(buildGeminiBody(request)),
-      signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 20000),
     });
-    if (!response.ok) return null;
-    return parseGeminiResponse(await response.json());
-  } catch {
-    return null;
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok) return fail(describeGeminiFailure(response.status, payload));
+    return parseGeminiResponse(payload) ?? fail(describeGeminiFailure(null, payload));
+  } catch (error) {
+    return fail(`Gemini request failed: ${error instanceof Error ? error.name : 'unknown error'}`);
   }
 }

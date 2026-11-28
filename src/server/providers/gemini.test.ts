@@ -131,6 +131,46 @@ describe('generateReply', () => {
     assert.match(seenUrl, /models\/gemini-2\.5-flash:generateContent$/);
   });
 
+  it('reports a key-free reason when Gemini rejects or returns nothing', async () => {
+    const reasons: string[] = [];
+    const onFailure = (reason: string) => reasons.push(reason);
+    const apiKey = 'secret-gemini-key';
+    await generateReply(request, {
+      apiKey,
+      model: 'gemini-2.5-flash',
+      onFailure,
+      fetch: async () =>
+        jsonResponse(
+          {
+            error: {
+              status: 'PERMISSION_DENIED',
+              message: `API key secret-gemini-key is blocked.`,
+            },
+          },
+          403,
+        ),
+    });
+    await generateReply(request, {
+      apiKey,
+      model: 'gemini-2.5-flash',
+      onFailure,
+      fetch: async () => jsonResponse({ candidates: [{ finishReason: 'MAX_TOKENS' }] }),
+    });
+    await generateReply(request, {
+      apiKey,
+      model: 'gemini-2.5-flash',
+      onFailure,
+      fetch: async () => {
+        throw new DOMException('timed out', 'TimeoutError');
+      },
+    });
+    assert.deepEqual(reasons, [
+      'Gemini HTTP 403 PERMISSION_DENIED: API key [redacted] is blocked.',
+      'Gemini returned no text (finishReason MAX_TOKENS)',
+      'Gemini request failed: TimeoutError',
+    ]);
+  });
+
   it('returns null on HTTP errors and network failures', async () => {
     const options = { apiKey: 'k', model: 'm1' };
     assert.equal(
