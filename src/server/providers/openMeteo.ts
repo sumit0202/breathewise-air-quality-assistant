@@ -1,4 +1,4 @@
-import { isRecord, sanitizeText } from '../../shared/validation.ts';
+import { finiteOrNull, isRecord, sanitizeText } from '../../shared/validation.ts';
 import type { HourlyPoint, Measurement, SourceRef, WeatherSnapshot } from '../../shared/types.ts';
 import { fetchJson, ProviderError } from './http.ts';
 import type { ProviderDeps } from './http.ts';
@@ -161,18 +161,15 @@ export async function fetchOpenMeteoAirQuality(
   return parseAirQuality(await fetchJson(url.toString(), {}, deps));
 }
 
-const finite = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
-
 export function parseOpenMeteoWeather(payload: unknown): WeatherSnapshot {
   if (!isRecord(payload) || !isRecord(payload.current)) {
     throw new ProviderError('The weather service returned unexpected data.');
   }
   const { current } = payload;
   const weather: WeatherSnapshot = {
-    temperatureC: finite(current.temperature_2m),
-    windKph: finite(current.wind_speed_10m),
-    humidity: finite(current.relative_humidity_2m),
+    temperatureC: finiteOrNull(current.temperature_2m),
+    windKph: finiteOrNull(current.wind_speed_10m),
+    humidity: finiteOrNull(current.relative_humidity_2m),
     description: null,
     source: OPEN_METEO_WEATHER_SOURCE,
   };

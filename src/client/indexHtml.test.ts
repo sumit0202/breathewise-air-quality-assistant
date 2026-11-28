@@ -30,6 +30,12 @@ describe('index.html', () => {
     for (const id of textual) assert.match(html, new RegExp(`<label for="${id}"`), id);
   });
 
+  it('keeps the no-JavaScript message inside the main landmark', () => {
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    assert.match(main, /<noscript>/);
+    assert.equal(html.match(/<noscript>/g)?.length, 1);
+  });
+
   it('gives every button an explicit type', () => {
     for (const button of html.match(/<button\b[^>]*>/g) ?? [])
       assert.match(button, /type="(button|submit)"/);
@@ -77,5 +83,8 @@ describe('styles.css', () => {
   it('keeps touch targets at least 44px tall', () => {
     assert.match(css, /\.button \{[^}]*min-height: 44px/);
     assert.match(css, /\.chip \{[^}]*min-height: 44px/);
+    for (const [, value] of css.matchAll(/min-height: (\d+)px/g)) {
+      assert.ok(Number(value) >= 44, `min-height ${value}px is below the 44px touch target`);
+    }
   });
 });

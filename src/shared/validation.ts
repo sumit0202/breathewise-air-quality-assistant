@@ -23,6 +23,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The value if it is a finite number, otherwise null (rejects NaN, Infinity and non-numbers). */
+export function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 // C0/C1 control characters and bidi overrides can hide or reorder text; newlines are kept only
 // where a field allows them.
 const CONTROL_CHARS =

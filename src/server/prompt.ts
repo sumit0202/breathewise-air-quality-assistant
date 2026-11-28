@@ -8,7 +8,7 @@ import {
   HOUSEHOLD_LABELS,
   PURIFIER_LABELS,
   TIME_WINDOW_LABELS,
-} from '../shared/types.ts';
+} from '../shared/labels.ts';
 import type { AirQualityResult, DailyPlan, UserContext } from '../shared/types.ts';
 
 export const SYSTEM_INSTRUCTION = `You are BreatheWise, an assistant that helps families and communities cope with winter smog and urban air pollution.

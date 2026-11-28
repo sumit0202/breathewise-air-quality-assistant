@@ -11,11 +11,7 @@ import type {
   UnavailableReason,
   WeatherSnapshot,
 } from './types.ts';
-import { isRecord, pickOne, sanitizeText } from './validation.ts';
-
-function finiteOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
+import { finiteOrNull, isRecord, pickOne, sanitizeText } from './validation.ts';
 
 function parseMeasurement(value: unknown): Measurement | null {
   if (!isRecord(value)) return null;

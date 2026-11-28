@@ -12,14 +12,24 @@ export interface StaticAssets {
   get(pathname: string): StaticAsset | undefined;
 }
 
+export type ContentEncoding = 'br' | 'gzip';
+
+/** Best pre-compressed body the client accepts (Brotli, then gzip), or the raw body. */
+export function selectEncodedBody(
+  acceptEncoding: string | null,
+  asset: StaticAsset,
+): { body: Uint8Array; encoding: ContentEncoding | null } {
+  const accepted = (acceptEncoding ?? '').toLowerCase();
+  if (asset.brotli && /\bbr\b/.test(accepted)) return { body: asset.brotli, encoding: 'br' };
+  if (asset.gzip && /\bgzip\b/.test(accepted)) return { body: asset.gzip, encoding: 'gzip' };
+  return { body: asset.body, encoding: null };
+}
+
 export function pickEncoding(
   acceptEncoding: string | null,
   asset: StaticAsset,
-): 'br' | 'gzip' | null {
-  const accepted = (acceptEncoding ?? '').toLowerCase();
-  if (asset.brotli && /\bbr\b/.test(accepted)) return 'br';
-  if (asset.gzip && /\bgzip\b/.test(accepted)) return 'gzip';
-  return null;
+): ContentEncoding | null {
+  return selectEncodedBody(acceptEncoding, asset).encoding;
 }
 
 /** Decodes a URL path, rejecting traversal and malformed encodings. Null means "bad request". */
@@ -54,8 +64,7 @@ export function serveStatic(request: Request, url: URL, assets: StaticAssets | n
   if (request.headers.get('if-none-match') === asset.etag) {
     return new Response(null, { status: 304, headers });
   }
-  const encoding = pickEncoding(request.headers.get('accept-encoding'), asset);
-  const body = encoding === 'br' ? asset.brotli! : encoding === 'gzip' ? asset.gzip! : asset.body;
+  const { body, encoding } = selectEncodedBody(request.headers.get('accept-encoding'), asset);
   if (encoding) headers['content-encoding'] = encoding;
   headers['content-length'] = String(body.byteLength);
   return new Response(request.method === 'HEAD' ? null : (body as BodyInit), {

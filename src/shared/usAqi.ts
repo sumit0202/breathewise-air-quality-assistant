@@ -1,3 +1,5 @@
+const MAX_AQI = 500;
+
 /** [concentration low, concentration high, AQI low, AQI high] */
 type Breakpoint = readonly [number, number, number, number];
 
@@ -24,9 +26,8 @@ function subIndex(concentration: number, table: readonly Breakpoint[], decimals:
   const factor = 10 ** decimals;
   // EPA truncates concentrations before lookup (PM2.5 to 0.1, PM10 to an integer).
   const c = Math.floor(concentration * factor) / factor;
-  const top = table[table.length - 1]!;
-  if (c > top[1]) return 500;
-  const row = table.find(([, high]) => c <= high) ?? top;
+  const row = table.find(([, high]) => c <= high);
+  if (!row) return MAX_AQI; // beyond the top breakpoint
   const [cLow, cHigh, iLow, iHigh] = row;
   return Math.round(((iHigh - iLow) / (cHigh - cLow)) * (Math.max(c, cLow) - cLow) + iLow);
 }

@@ -37,6 +37,35 @@ export function utcToLocalIso(utc: string, offsetSeconds: number): string {
   return toIsoWithOffset(local, offsetSeconds);
 }
 
+/** The "current conditions" part of a reading, which comes from exactly one source. */
+type CurrentConditions = Pick<
+  AirQualityReading,
+  'observedAt' | 'usAqi' | 'usAqiMethod' | 'pollutants' | 'localIndex' | 'source'
+>;
+
+function currentFromGoogle(google: GoogleAir, offsetSeconds: number): CurrentConditions {
+  return {
+    observedAt: utcToLocalIso(google.observedAtUtc, offsetSeconds),
+    usAqi: google.usAqi,
+    usAqiMethod: google.usAqiMethod,
+    pollutants: google.pollutants,
+    localIndex: google.localIndex,
+    source: { ...GOOGLE_AIR_SOURCE, method: 'combined' },
+  };
+}
+
+function currentFromOpenMeteo(om: OpenMeteoAir): CurrentConditions {
+  return {
+    observedAt: toIsoWithOffset(om.localTime, om.offsetSeconds),
+    usAqi: om.usAqi,
+    usAqiMethod: 'provider',
+    pollutants: om.pollutants,
+    localIndex: null,
+    source: { ...OPEN_METEO_AIR_SOURCE, method: 'modelled' },
+  };
+}
+
+/** Prefers Google for current conditions; the forecast always comes from Open-Meteo. */
 export function mergeReading(
   place: Place,
   om: OpenMeteoAir | null,
@@ -44,26 +73,10 @@ export function mergeReading(
   extras: Pick<AirQualityReading, 'weather' | 'pollen'>,
   fetchedAt: Date,
 ): AirQualityReading | null {
-  if (!om && !google) return null;
   const offset = om?.offsetSeconds ?? 0;
+  const current = google ? currentFromGoogle(google, offset) : om ? currentFromOpenMeteo(om) : null;
+  if (!current) return null;
   const timezone = om?.timezone ?? place.timezone ?? 'UTC';
-  const current = google
-    ? {
-        observedAt: utcToLocalIso(google.observedAtUtc, offset),
-        usAqi: google.usAqi,
-        usAqiMethod: google.usAqiMethod,
-        pollutants: google.pollutants,
-        localIndex: google.localIndex,
-        source: { ...GOOGLE_AIR_SOURCE, method: 'combined' as const },
-      }
-    : {
-        observedAt: toIsoWithOffset(om!.localTime, offset),
-        usAqi: om!.usAqi,
-        usAqiMethod: 'provider' as const,
-        pollutants: om!.pollutants,
-        localIndex: null,
-        source: { ...OPEN_METEO_AIR_SOURCE, method: 'modelled' as const },
-      };
   return {
     place: {
       name: place.name,

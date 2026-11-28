@@ -36,9 +36,10 @@ export function createRoutes(ctx: RouteContext): Record<string, ApiRoute> {
 
 /** Methods registered for a path, for 405 responses. */
 export function allowedMethods(routes: Record<string, ApiRoute>, pathname: string): string[] {
-  return Object.keys(routes)
-    .filter((key) => key.endsWith(` ${pathname}`))
-    .map((key) => key.split(' ')[0]!);
+  return Object.keys(routes).flatMap((key) => {
+    const [method, path] = key.split(' ');
+    return method && path === pathname ? [method] : [];
+  });
 }
 
 /** Web-standard request handler: JSON API under /api/, static assets everywhere else. */

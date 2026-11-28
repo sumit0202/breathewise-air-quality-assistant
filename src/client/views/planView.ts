@@ -1,4 +1,4 @@
-import { BASIS_LABELS, CATEGORY_LABELS, IMPACT_LABELS } from '../../shared/types.ts';
+import { BASIS_LABELS, CATEGORY_LABELS, IMPACT_LABELS } from '../../shared/labels.ts';
 import type { DailyPlan, Recommendation, RecommendationCategory } from '../../shared/types.ts';
 import { h, icon, replaceChildren } from '../dom.ts';
 import type { IconName } from '../dom.ts';

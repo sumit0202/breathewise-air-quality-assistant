@@ -4,7 +4,8 @@ import { buildDailyPlan } from '../shared/recommendations/plan.ts';
 import { DEFAULT_CONTEXT } from '../shared/types.ts';
 import type { ChatReply, PublicConfig } from '../shared/types.ts';
 import { makeContext } from '../test-support/fixtures.ts';
-import { announce, createLatestOnly, NO_LOCATION_STATE, preflightState } from './airQualityFlow.ts';
+import { NO_LOCATION_RESULT, NOT_CONFIGURED_RESULT } from '../shared/airQualityStates.ts';
+import { announce, createLatestOnly, preflightState } from './airQualityFlow.ts';
 import {
   AI_UNAVAILABLE_NOTICE,
   appendHistory,
@@ -110,8 +111,8 @@ describe('servicesLine', () => {
 
 describe('preflightState', () => {
   it('needs no request without a location or when live data is disabled', () => {
-    assert.deepEqual(preflightState('', config(false)), NO_LOCATION_STATE);
-    assert.equal(preflightState('Delhi', config(false, false))?.status, 'unavailable');
+    assert.deepEqual(preflightState('', config(false)), NO_LOCATION_RESULT);
+    assert.deepEqual(preflightState('Delhi', config(false, false)), NOT_CONFIGURED_RESULT);
     assert.equal(preflightState('Delhi', config(false)), null);
     assert.equal(preflightState('Delhi', null), null, 'config not loaded yet: still try');
   });

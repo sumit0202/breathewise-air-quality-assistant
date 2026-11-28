@@ -4,7 +4,7 @@ import { allowedMethods, createRoutes } from '../app.ts';
 import { readConfig } from '../config.ts';
 import { rateLimited } from '../responses.ts';
 import { parseCoordinates } from './map.ts';
-import { pickEncoding, safePathname } from './static.ts';
+import { pickEncoding, safePathname, selectEncodedBody } from './static.ts';
 
 const url = (path: string) => new URL(`http://localhost${path}`);
 
@@ -61,6 +61,16 @@ describe('static path handling', () => {
     assert.equal(safePathname(url('/..%2fpackage.json')), null);
     assert.equal(safePathname(url('/a%5Cb')), null);
     assert.equal(safePathname(url('/%E0%A4%A')), null);
+  });
+
+  it('returns the body that matches the chosen encoding', () => {
+    const raw = new Uint8Array([1]);
+    const br = new Uint8Array([2]);
+    const gz = new Uint8Array([3]);
+    const asset = { body: raw, gzip: gz, brotli: br, contentType: 'text/css', etag: '"x"' };
+    assert.deepEqual(selectEncodedBody('br', asset), { body: br, encoding: 'br' });
+    assert.deepEqual(selectEncodedBody('gzip', asset), { body: gz, encoding: 'gzip' });
+    assert.deepEqual(selectEncodedBody('identity', asset), { body: raw, encoding: null });
   });
 
   it('prefers brotli, then gzip, only when the asset has them', () => {

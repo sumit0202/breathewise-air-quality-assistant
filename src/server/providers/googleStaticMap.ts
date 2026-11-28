@@ -49,5 +49,6 @@ export async function fetchStaticMap(
   if (body.byteLength === 0 || body.byteLength > MAX_IMAGE_BYTES) {
     throw new ProviderError('The map service returned an unexpected image.');
   }
-  return { body, contentType: contentType.split(';')[0]!.trim() };
+  const [mediaType = contentType] = contentType.split(';');
+  return { body, contentType: mediaType.trim() };
 }

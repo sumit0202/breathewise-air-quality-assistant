@@ -1,3 +1,4 @@
+import { formatLocalTime } from './airQuality.ts';
 import { allItems } from './recommendations/plan.ts';
 import type {
   ChatReply,
@@ -120,7 +121,7 @@ export function answerWithRules(question: string, plan: DailyPlan): ChatReply {
   if (topics.includes('impact')) parts.push(IMPACT_GUIDANCE);
   if (topics.includes('timing') && plan.cleanerWindow) {
     parts.push(
-      `The forecast suggests the cleanest daytime stretch starts around ${plan.cleanerWindow.start.slice(11, 16)}. Forecasts are estimates, so recheck before you go.`,
+      `The forecast suggests the cleanest daytime stretch starts around ${formatLocalTime(plan.cleanerWindow.start)}. Forecasts are estimates, so recheck before you go.`,
     );
   }
 

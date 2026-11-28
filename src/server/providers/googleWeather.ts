@@ -1,4 +1,4 @@
-import { isRecord, sanitizeText } from '../../shared/validation.ts';
+import { finiteOrNull, isRecord, sanitizeText } from '../../shared/validation.ts';
 import type { SourceRef, WeatherSnapshot } from '../../shared/types.ts';
 import { fetchJson, ProviderError } from './http.ts';
 import type { ProviderDeps } from './http.ts';
@@ -11,9 +11,6 @@ export const GOOGLE_WEATHER_SOURCE: SourceRef = {
   url: 'https://developers.google.com/maps/documentation/weather/overview',
 };
 
-const finite = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
-
 export function parseGoogleWeather(payload: unknown): WeatherSnapshot {
   if (!isRecord(payload)) throw new ProviderError('Google Weather returned unexpected data.');
   const temperature = isRecord(payload.temperature) ? payload.temperature : {};
@@ -23,18 +20,18 @@ export function parseGoogleWeather(payload: unknown): WeatherSnapshot {
       ? payload.weatherCondition.description
       : {};
 
-  let temperatureC = finite(temperature.degrees);
+  let temperatureC = finiteOrNull(temperature.degrees);
   if (temperatureC !== null && temperature.unit === 'FAHRENHEIT') {
     temperatureC = Math.round((((temperatureC - 32) * 5) / 9) * 10) / 10;
   }
-  let windKph = finite(wind.value);
+  let windKph = finiteOrNull(wind.value);
   if (windKph !== null && wind.unit === 'MILES_PER_HOUR')
     windKph = Math.round(windKph * 1.609 * 10) / 10;
 
   const weather: WeatherSnapshot = {
     temperatureC,
     windKph,
-    humidity: finite(payload.relativeHumidity),
+    humidity: finiteOrNull(payload.relativeHumidity),
     description: typeof condition.text === 'string' ? sanitizeText(condition.text, 80) : null,
     source: GOOGLE_WEATHER_SOURCE,
   };

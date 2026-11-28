@@ -1,17 +1,6 @@
+import { NO_LOCATION_RESULT, NOT_CONFIGURED_RESULT } from '../shared/airQualityStates.ts';
 import type { PublicConfig } from '../shared/types.ts';
 import type { AirQualityViewState } from './views/airQualityView.ts';
-
-export const NO_LOCATION_STATE: AirQualityViewState = {
-  status: 'unavailable',
-  reason: 'no-location',
-  message: 'Add a city or area to see live air-quality data.',
-};
-
-const NOT_CONFIGURED_STATE: AirQualityViewState = {
-  status: 'unavailable',
-  reason: 'not-configured',
-  message: 'Live air-quality data is not enabled on this server.',
-};
 
 /**
  * Returns the state to show without any network request (no location, or live data disabled),
@@ -21,8 +10,8 @@ export function preflightState(
   location: string,
   config: PublicConfig | null,
 ): AirQualityViewState | null {
-  if (!location) return NO_LOCATION_STATE;
-  if (config && !config.airQuality.enabled) return NOT_CONFIGURED_STATE;
+  if (!location) return NO_LOCATION_RESULT;
+  if (config && !config.airQuality.enabled) return NOT_CONFIGURED_RESULT;
   return null;
 }
 

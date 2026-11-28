@@ -2,7 +2,8 @@ import { buildDailyPlan } from '../shared/recommendations/plan.ts';
 import { DEFAULT_CONTEXT } from '../shared/types.ts';
 import type { ChatTurn, DailyPlan, PublicConfig, UserContext } from '../shared/types.ts';
 import { LIMITS, sanitizeText } from '../shared/validation.ts';
-import { announce, createLatestOnly, NO_LOCATION_STATE, preflightState } from './airQualityFlow.ts';
+import { NO_LOCATION_RESULT } from '../shared/airQualityStates.ts';
+import { announce, createLatestOnly, preflightState } from './airQualityFlow.ts';
 import { fetchAirQuality, fetchConfig, requestAiReply } from './api.ts';
 import {
   appendHistory,
@@ -66,7 +67,7 @@ const state: {
   history: ChatTurn[];
 } = {
   context: loadContext(storage) ?? { ...DEFAULT_CONTEXT },
-  airQuality: NO_LOCATION_STATE,
+  airQuality: NO_LOCATION_RESULT,
   config: null,
   plan: buildDailyPlan(DEFAULT_CONTEXT, null),
   history: [],

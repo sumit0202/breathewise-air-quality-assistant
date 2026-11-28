@@ -1,6 +1,6 @@
 import { describeWindow, readingCategory, readingCleanerWindow } from '../airQuality.ts';
 import { attachGoogleLinks } from '../googleLinks.ts';
-import { CATEGORY_LABELS } from '../types.ts';
+import { CATEGORY_LABELS } from '../labels.ts';
 import type {
   AirQualityReading,
   AirQualityResult,

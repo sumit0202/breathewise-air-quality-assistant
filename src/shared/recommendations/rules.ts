@@ -32,7 +32,7 @@ import {
 } from './rules/indoor.ts';
 
 export * from './rules/core.ts';
-export { CALM_WIND_KPH } from './rules/activity.ts';
+export { CALM_WIND_KPH } from '../airQuality.ts';
 
 /**
  * Every rule, grouped by topic. Each one is a small pure function in `rules/`, so adding advice

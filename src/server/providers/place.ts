@@ -20,13 +20,14 @@ export function splitLocation(location: string): { name: string; qualifier: stri
 
 /** Prefers the place whose region or country matches the text after the comma. */
 export function choosePlace(places: Place[], qualifier: string): Place | null {
-  if (places.length === 0) return null;
+  const [first] = places;
+  if (!first) return null;
   const wanted = qualifier.trim().toLowerCase();
-  if (!wanted) return places[0]!;
+  if (!wanted) return first;
   const matches = (value: string | null) => value !== null && value.toLowerCase().includes(wanted);
   return (
     places.find((place) => matches(place.country) || matches(place.region)) ??
     places.find((place) => place.countryCode?.toLowerCase() === wanted) ??
-    places[0]!
+    first
   );
 }

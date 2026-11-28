@@ -467,7 +467,7 @@ input[aria-invalid='true'] {
 }
 
 .button.small {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0.4rem 0.9rem;
   font-size: 0.95rem;
 }

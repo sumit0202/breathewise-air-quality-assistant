@@ -75,9 +75,10 @@ Browser (vanilla TypeScript, no framework)            Node.js server (no depende
 └─────────────────────────────────────────┘            └──────────────────────────────────────────┘
 ```
 
-- `src/shared/`: types, input validation (`validation.ts`), server-response parsers
-  (`responseParsers.ts`), AQI categories, the plan builder and the rule-based assistant. Pure
-  functions used by both browser and server.
+- `src/shared/`: domain types (`types.ts`), display labels (`labels.ts`), input validation
+  (`validation.ts`), server-response parsers (`responseParsers.ts`), AQI categories and thresholds
+  (`airQuality.ts`), the shared "no location" / "not configured" states (`airQualityStates.ts`),
+  the plan builder and the rule-based assistant. Pure functions used by both browser and server.
 - `src/shared/recommendations/rules/`: one file per topic (`commute`, `activity`, `indoor`,
   `family`, `community`) plus shared helpers in `core.ts`; `rules.ts` lists them in order.
 - `src/shared/googleLinks.ts`: keyless Google Maps and Google Calendar deep links attached to plan

@@ -1,4 +1,4 @@
-import { formatLocalTime } from '../../shared/airQuality.ts';
+import { CALM_WIND_KPH, formatLocalTime } from '../../shared/airQuality.ts';
 import type {
   AirQualityReading,
   ConcernLevel,
@@ -52,7 +52,8 @@ export function formatWeather(weather: WeatherSnapshot): string {
   if (weather.description) parts.push(weather.description);
   if (weather.temperatureC !== null) parts.push(`${Math.round(weather.temperatureC)} °C`);
   if (weather.windKph !== null) {
-    parts.push(`wind ${Math.round(weather.windKph)} km/h${weather.windKph < 7 ? ' (calm)' : ''}`);
+    const calm = weather.windKph < CALM_WIND_KPH ? ' (calm)' : '';
+    parts.push(`wind ${Math.round(weather.windKph)} km/h${calm}`);
   }
   if (weather.humidity !== null) parts.push(`humidity ${Math.round(weather.humidity)}%`);
   return parts.join(', ');

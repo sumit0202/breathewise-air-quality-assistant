@@ -4,6 +4,7 @@ import { makeReading } from '../test-support/fixtures.ts';
 import { DEFAULT_CONTEXT } from './types.ts';
 import { parseAirQualityResult, parsePublicConfig } from './responseParsers.ts';
 import {
+  finiteOrNull,
   parseChatRequest,
   parseUserContext,
   sanitizeText,
@@ -23,6 +24,16 @@ describe('sanitizeText', () => {
   it('caps length and ignores non-strings', () => {
     assert.equal(sanitizeText('abcdef', 3), 'abc');
     assert.equal(sanitizeText(42, 10), '');
+  });
+});
+
+describe('finiteOrNull', () => {
+  it('keeps finite numbers and rejects everything else', () => {
+    assert.equal(finiteOrNull(0), 0);
+    assert.equal(finiteOrNull(-3.5), -3.5);
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, '12', null, undefined, {}]) {
+      assert.equal(finiteOrNull(value), null, String(value));
+    }
   });
 });
 

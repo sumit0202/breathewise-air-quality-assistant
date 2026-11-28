@@ -6,7 +6,7 @@ import {
   HOUSEHOLD_LABELS,
   PURIFIER_LABELS,
   TIME_WINDOW_LABELS,
-} from '../shared/types.ts';
+} from '../shared/labels.ts';
 import type { UserContext } from '../shared/types.ts';
 import { parseUserContext, validateLocation } from '../shared/validation.ts';
 import { h } from './dom.ts';

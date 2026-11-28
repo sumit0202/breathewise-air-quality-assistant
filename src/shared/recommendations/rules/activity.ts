@@ -1,4 +1,5 @@
 /** Outdoor activity, timing and weather rules. */
+import { CALM_WIND_KPH } from '../../airQuality.ts';
 import type { UserContext } from '../../types.ts';
 import { airBasis, isClean, isElevated, isUnknown, rec, score } from './core.ts';
 import type { Rule } from './core.ts';
@@ -101,8 +102,6 @@ export const outdoorExercise: Rule = (input) => {
     priority: score(elevated ? 40 : 24, input, 4),
   });
 };
-
-export const CALM_WIND_KPH = 7;
 
 export const calmConditions: Rule = (input) => {
   const { windKph, level } = input;
