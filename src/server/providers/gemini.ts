@@ -36,8 +36,8 @@ export function buildGeminiBody({ promptData, history, question }: GeminiRequest
     ],
     generationConfig: {
       temperature: 0.3,
-      maxOutputTokens: 1024,
-      thinkingConfig: { thinkingBudget: 0 },
+      // Leaves headroom for models that count internal reasoning toward the output limit.
+      maxOutputTokens: 2048,
     },
   };
 }
@@ -84,25 +84,41 @@ export function describeGeminiFailure(status: number | null, payload: unknown): 
   return `Gemini returned no text${finish ? ` (finishReason ${finish})` : ''}${blocked ? ` (blockReason ${blocked})` : ''}`;
 }
 
+/** Google's alias for the current Flash model, used if the configured model has been retired. */
+export const FALLBACK_MODEL = 'gemini-flash-latest';
+
 export async function generateReply(
   request: GeminiRequest,
   options: GeminiOptions & { onFailure?: (reason: string) => void },
 ): Promise<string | null> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`;
   const fail = (reason: string) => {
     options.onFailure?.(reason.split(options.apiKey).join('[redacted]'));
     return null;
   };
+  const body = JSON.stringify(buildGeminiBody(request));
+  const models =
+    options.model === FALLBACK_MODEL ? [options.model] : [options.model, FALLBACK_MODEL];
   try {
-    const response = await options.fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
-      body: JSON.stringify(buildGeminiBody(request)),
-      signal: AbortSignal.timeout(options.timeoutMs ?? 20000),
-    });
-    const payload: unknown = await response.json().catch(() => null);
-    if (!response.ok) return fail(describeGeminiFailure(response.status, payload));
-    return parseGeminiResponse(payload) ?? fail(describeGeminiFailure(null, payload));
+    for (const [attempt, model] of models.entries()) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const response = await options.fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
+        body,
+        signal: AbortSignal.timeout(options.timeoutMs ?? 20000),
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      // Only a missing/retired model is worth retrying; other errors would fail the same way.
+      if (response.status === 404 && attempt < models.length - 1) {
+        options.onFailure?.(
+          `${describeGeminiFailure(404, payload)} (retrying with ${FALLBACK_MODEL})`,
+        );
+        continue;
+      }
+      if (!response.ok) return fail(describeGeminiFailure(response.status, payload));
+      return parseGeminiResponse(payload) ?? fail(describeGeminiFailure(null, payload));
+    }
+    return null;
   } catch (error) {
     return fail(`Gemini request failed: ${error instanceof Error ? error.name : 'unknown error'}`);
   }

@@ -59,7 +59,7 @@ describe('readConfig', () => {
     });
     assert.equal(config.port, 3000);
     assert.equal(config.airQualityProvider, 'none');
-    assert.deepEqual(config.gemini, { apiKey: 'key', model: 'gemini-2.5-flash' });
+    assert.deepEqual(config.gemini, { apiKey: 'key', model: 'gemini-3.8-flash' });
     assert.equal(config.trustProxy, true);
     assert.equal(readConfig({ PORT: '99999' }).port, 8080);
   });

@@ -118,7 +118,7 @@ describe('generateReply', () => {
     let seenHeaders: Record<string, string> = {};
     const reply = await generateReply(request, {
       apiKey: 'test-key',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       fetch: async (url, init) => {
         seenUrl = url;
         seenHeaders = init?.headers as Record<string, string>;
@@ -128,7 +128,7 @@ describe('generateReply', () => {
     assert.equal(reply, 'Keep windows closed. Use the cleaner room.');
     assert.doesNotMatch(seenUrl, /test-key/);
     assert.equal(seenHeaders['x-goog-api-key'], 'test-key');
-    assert.match(seenUrl, /models\/gemini-2\.5-flash:generateContent$/);
+    assert.match(seenUrl, /models\/gemini-3\.8-flash:generateContent$/);
   });
 
   it('reports a key-free reason when Gemini rejects or returns nothing', async () => {
@@ -137,7 +137,7 @@ describe('generateReply', () => {
     const apiKey = 'secret-gemini-key';
     await generateReply(request, {
       apiKey,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       onFailure,
       fetch: async () =>
         jsonResponse(
@@ -152,13 +152,13 @@ describe('generateReply', () => {
     });
     await generateReply(request, {
       apiKey,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       onFailure,
       fetch: async () => jsonResponse({ candidates: [{ finishReason: 'MAX_TOKENS' }] }),
     });
     await generateReply(request, {
       apiKey,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       onFailure,
       fetch: async () => {
         throw new DOMException('timed out', 'TimeoutError');
@@ -169,6 +169,40 @@ describe('generateReply', () => {
       'Gemini returned no text (finishReason MAX_TOKENS)',
       'Gemini request failed: TimeoutError',
     ]);
+  });
+
+  it('retries once with gemini-flash-latest when the configured model is retired', async () => {
+    const urls: string[] = [];
+    const reasons: string[] = [];
+    const reply = await generateReply(request, {
+      apiKey: 'k',
+      model: 'gemini-2.5-flash',
+      onFailure: (reason) => reasons.push(reason),
+      fetch: async (url) => {
+        urls.push(url);
+        return url.includes('gemini-flash-latest')
+          ? jsonResponse(okPayload)
+          : jsonResponse({ error: { status: 'NOT_FOUND', message: 'no longer available' } }, 404);
+      },
+    });
+    assert.equal(reply, 'Keep windows closed. Use the cleaner room.');
+    assert.equal(urls.length, 2);
+    assert.match(urls[1]!, /models\/gemini-flash-latest:generateContent$/);
+    assert.match(reasons[0]!, /HTTP 404 NOT_FOUND.*retrying with gemini-flash-latest/);
+  });
+
+  it('does not retry other errors', async () => {
+    let calls = 0;
+    const reply = await generateReply(request, {
+      apiKey: 'k',
+      model: 'gemini-3.8-flash',
+      fetch: async () => {
+        calls += 1;
+        return jsonResponse({ error: { status: 'PERMISSION_DENIED' } }, 403);
+      },
+    });
+    assert.equal(reply, null);
+    assert.equal(calls, 1);
   });
 
   it('returns null on HTTP errors and network failures', async () => {

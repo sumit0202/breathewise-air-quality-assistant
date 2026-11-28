@@ -14,7 +14,7 @@ export interface ServerConfig {
 
 export type Env = Record<string, string | undefined>;
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_MODEL = 'gemini-3.8-flash';
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,63}$/;
 
 function readPort(value: string | undefined): number {

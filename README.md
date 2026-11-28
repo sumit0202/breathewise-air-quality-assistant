@@ -192,7 +192,7 @@ All are optional; see [`.env.example`](.env.example). Copy it to `.env` (git-ign
 | `AIR_QUALITY_PROVIDER` | `open-meteo`       | Set to `none` to disable live data (the app shows the unavailable state).                               |
 | `GOOGLE_MAPS_API_KEY`  | _(empty)_          | Enables Google Air Quality, Geocoding, Weather, Pollen and Maps Static. Restrict the key to those APIs. |
 | `GEMINI_API_KEY`       | _(empty)_          | Enables optional AI answers via Google Gemini. Never commit a real key.                                 |
-| `GEMINI_MODEL`         | `gemini-2.5-flash` | Gemini model name.                                                                                      |
+| `GEMINI_MODEL`         | `gemini-3.8-flash` | Gemini model name; if Google retires it, the app retries once with `gemini-flash-latest`.               |
 | `TRUST_PROXY`          | `false`            | Set `true` behind a trusted proxy (e.g. Cloud Run) to rate-limit by client IP.                          |
 
 ## Tests and quality checks
