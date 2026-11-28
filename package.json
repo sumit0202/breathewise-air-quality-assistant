@@ -1,0 +1,21 @@
+{
+  "name": "urban-air-quality-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BreatheWise: an assistant that helps families and communities plan their day around winter smog and urban air pollution.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "start": "node --env-file-if-exists=.env src/server/index.ts",
+    "dev": "node scripts/build.ts && node --env-file-if-exists=.env --watch src/server/index.ts",
+    "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-exclude=\"src/test-support/**\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "lint": "node scripts/lint.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run lint && npm test && npm run build"
+  }
+}

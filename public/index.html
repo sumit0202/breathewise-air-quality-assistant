@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BreatheWise · Urban Air Quality Assistant</title>
+    <meta
+      name="description"
+      content="Personalised daily plans for families and communities during winter smog: low-emission routines, indoor air tips and clear explanations of impact."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0f5c63" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+    <!-- modulepreload -->
+    <script type="module" src="/js/client/main.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <p class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <circle cx="16" cy="16" r="15" />
+            <path d="M8 13h11a3 3 0 1 0-3-3M8 18h14a3 3 0 1 1-3 3M8 23h6" />
+          </svg>
+          <span>BreatheWise</span>
+        </p>
+        <h1>Plan your day around smog</h1>
+        <p class="tagline">
+          Practical, low-emission routines and indoor air tips for your household, with a clear
+          reason for every suggestion.
+        </p>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <aside class="notice" aria-label="Important information">
+        <p>
+          <strong>General information, not medical advice.</strong> This app can’t diagnose or treat
+          anything. For severe symptoms such as chest pain or serious difficulty breathing, contact
+          local emergency services or a qualified health professional now.
+        </p>
+      </aside>
+    </div>
+
+    <main id="main" class="wrap layout" tabindex="-1">
+      <section class="panel details-panel" aria-labelledby="details-heading">
+        <h2 id="details-heading">Your details</h2>
+        <p class="panel-intro">
+          Everything here is optional. Details are used only to tailor your plan and stay in this
+          browser. Only your city name is sent to the air-quality service.
+        </p>
+        <form id="context-form" class="context-form" novalidate>
+          <div class="field">
+            <label for="ctx-location">City or area</label>
+            <p class="hint" id="ctx-location-hint">For example “Delhi” or “Lahore, Pakistan”.</p>
+            <input
+              id="ctx-location"
+              name="location"
+              type="text"
+              autocomplete="address-level2"
+              maxlength="80"
+              aria-describedby="ctx-location-hint ctx-location-error"
+              spellcheck="false"
+            />
+            <p class="field-error" id="ctx-location-error" hidden></p>
+          </div>
+          <div id="context-fields" class="context-fields"></div>
+          <label class="choice remember">
+            <input type="checkbox" name="remember" checked />
+            <span>Remember my details on this device</span>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="button primary">Update my plan</button>
+            <button type="button" class="button ghost" id="clear-details">
+              Clear saved details
+            </button>
+          </div>
+          <p id="form-status" class="form-status" role="status"></p>
+        </form>
+        <details class="how-used">
+          <summary>How your details are used</summary>
+          <ul>
+            <li>
+              <strong>City or area</strong> is sent to Open-Meteo to look up modelled air quality.
+            </li>
+            <li>
+              <strong>Household, travel, schedule, home and constraints</strong> choose and rank the
+              suggestions in your plan, on this device.
+            </li>
+            <li>
+              If AI answers are enabled and you tick the consent box, your question and these
+              details are sent to Google Gemini to write the answer.
+            </li>
+            <li>
+              No account, tracking or analytics. “Clear saved details” removes everything stored.
+            </li>
+          </ul>
+        </details>
+      </section>
+
+      <div class="main-column">
+        <section class="panel" id="air-quality" aria-labelledby="aq-heading">
+          <div class="panel-head">
+            <h2 id="aq-heading">Air quality now</h2>
+            <button type="button" class="button ghost small" id="aq-refresh" hidden>
+              Refresh<span class="visually-hidden"> air-quality data</span>
+            </button>
+          </div>
+          <div id="aq-body" class="aq-body" aria-busy="false">
+            <p class="loading">Loading…</p>
+          </div>
+          <p id="aq-status" class="visually-hidden" role="status"></p>
+        </section>
+
+        <section class="panel" id="plan" aria-labelledby="plan-heading">
+          <h2 id="plan-heading">Today’s plan</h2>
+          <ul class="legend" aria-label="What the labels mean">
+            <li><span class="basis basis-live">Live data</span> from the air-quality source</li>
+            <li><span class="basis basis-yourDetails">Your details</span> you told us</li>
+            <li><span class="basis basis-estimate">Estimate</span> from a forecast</li>
+            <li><span class="basis basis-general">General guidance</span> for smoggy days</li>
+          </ul>
+          <div id="plan-body"></div>
+          <p id="plan-status" class="visually-hidden" role="status"></p>
+        </section>
+
+        <section class="panel" id="assistant" aria-labelledby="assistant-heading">
+          <h2 id="assistant-heading">Ask the assistant</h2>
+          <div id="ai-consent" class="consent" hidden>
+            <label class="choice">
+              <input type="checkbox" id="ai-consent-input" />
+              <span>
+                Use AI answers. Your question and the details above are sent to Google Gemini to
+                write the reply.
+              </span>
+            </label>
+          </div>
+          <p id="chat-mode" class="chat-mode"></p>
+          <h3 class="visually-hidden">Suggested questions</h3>
+          <ul id="chat-suggestions" class="chips"></ul>
+          <div id="chat-region" class="chat-region" role="log" aria-label="Conversation">
+            <ol id="chat-log" class="chat-log"></ol>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <label for="chat-input">Your question</label>
+            <div class="chat-input-row">
+              <textarea
+                id="chat-input"
+                name="message"
+                rows="2"
+                maxlength="500"
+                required
+                aria-describedby="chat-input-hint"
+              ></textarea>
+              <button type="submit" class="button primary" id="chat-send">Ask</button>
+            </div>
+            <p class="hint" id="chat-input-hint">
+              Press Enter to send, Shift+Enter for a new line. Please don’t include names or medical
+              records.
+            </p>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          BreatheWise offers general guidance only. It is not a medical service or an emergency
+          service and cannot guarantee health outcomes.
+        </p>
+        <p>
+          Air-quality data:
+          <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0),
+          based on Copernicus Atmosphere Monitoring Service (CAMS) model forecasts.
+        </p>
+      </div>
+    </footer>
+    <noscript>
+      <p class="wrap">BreatheWise needs JavaScript to build your plan.</p>
+    </noscript>
+  </body>
+</html>
